@@ -45,13 +45,16 @@ public final class GestureExecutor {
                     msg = toggleMobileData(context);
                     break;
                 case GestureConfig.ACTION_POWER_SAVE:
-                    msg = togglePowerSave(context);
+                    msg = togglePowerSave(context, tileHandler);
                     break;
                 case GestureConfig.ACTION_WIFI:
                     msg = toggleWifi(context);
                     break;
                 case GestureConfig.ACTION_BLUETOOTH:
                     msg = toggleBluetooth(context);
+                    break;
+                case GestureConfig.ACTION_LOCATION:
+                    msg = toggleLocation(context);
                     break;
                 case GestureConfig.ACTION_FLASHLIGHT:
                     msg = toggleFlashlight(context);
@@ -73,6 +76,9 @@ public final class GestureExecutor {
                     break;
                 case GestureConfig.ACTION_SCREENSHOT:
                     msg = takeScreenshot(context);
+                    break;
+                case GestureConfig.ACTION_MEDIA_PLAY_PAUSE:
+                    msg = toggleMediaPlayPause(context);
                     break;
                 case GestureConfig.ACTION_EXPAND_NOTIF:
                     expandStatusBar(context, false);
@@ -147,7 +153,45 @@ public final class GestureExecutor {
         return ok ? (target ? "移动数据已开启" : "移动数据已关闭") : "切换移动数据失败";
     }
 
-    private static String togglePowerSave(Context context) {
+    private static boolean isXiaomiDevice(Context context) {
+        String brand = android.os.Build.BRAND != null ? android.os.Build.BRAND.toLowerCase(java.util.Locale.US) : "";
+        String mfr = android.os.Build.MANUFACTURER != null ? android.os.Build.MANUFACTURER.toLowerCase(java.util.Locale.US) : "";
+        if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")
+                || mfr.contains("xiaomi")) {
+            return true;
+        }
+        try {
+            return Settings.System.getInt(context.getContentResolver(), "POWER_SAVE_MODE_OPEN", -1) != -1;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String togglePowerSave(Context context, TileToggleHandler tileHandler) {
+        // 小米 MIUI / HyperOS 使用独立省电开关（POWER_SAVE_MODE_OPEN），优先触发系统原生省电磁贴以真正切换省电模式
+        if (isXiaomiDevice(context)) {
+            if (tileHandler != null) {
+                for (String key : new String[]{"saver", "powermode", "省电模式"}) {
+                    try {
+                        String res = tileHandler.toggleTile(context, key);
+                        if (res != null && !res.contains("未找到") && !res.contains("失败")) {
+                            return res;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+            try {
+                int cur = Settings.System.getInt(context.getContentResolver(), "POWER_SAVE_MODE_OPEN", 0);
+                boolean target = (cur != 1);
+                Settings.System.putInt(context.getContentResolver(), "POWER_SAVE_MODE_OPEN", target ? 1 : 0);
+                android.content.Intent miuiIntent = new android.content.Intent("miui.intent.action.POWER_SAVE_MODE_CHANGED");
+                miuiIntent.putExtra("POWER_SAVE_MODE_OPEN", target);
+                context.sendBroadcast(miuiIntent);
+                return target ? "省电模式已开启" : "省电模式已关闭";
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar miui power_save fallback fail: " + t);
+            }
+        }
         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         if (pm == null) return "无法访问电源服务";
         boolean target = !pm.isPowerSaveMode();
@@ -186,6 +230,48 @@ public final class GestureExecutor {
         boolean target = !adapter.isEnabled();
         boolean ok = target ? adapter.enable() : adapter.disable();
         return ok ? (target ? "蓝牙已开启" : "蓝牙已关闭") : "切换蓝牙失败";
+    }
+
+
+    private static String toggleLocation(Context context) {
+        try {
+            android.location.LocationManager lm = (android.location.LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            boolean enabled = false;
+            try {
+                if (lm != null) {
+                    enabled = lm.isLocationEnabled();
+                } else {
+                    enabled = Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE, 0) != 0;
+                }
+            } catch (Throwable ignored) {
+                try {
+                    enabled = Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE, 0) != 0;
+                } catch (Throwable ignored2) {}
+            }
+            boolean target = !enabled;
+            boolean ok = false;
+            if (lm != null) {
+                try {
+                    android.os.UserHandle uh = android.os.Process.myUserHandle();
+                    Method m = android.location.LocationManager.class.getMethod("setLocationEnabledForUser", boolean.class, android.os.UserHandle.class);
+                    m.invoke(lm, target, uh);
+                    ok = true;
+                } catch (Throwable ignored) {}
+            }
+            if (!ok) {
+                try {
+                    int mode = target ? Settings.Secure.LOCATION_MODE_HIGH_ACCURACY : Settings.Secure.LOCATION_MODE_OFF;
+                    Settings.Secure.putInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE, mode);
+                    ok = true;
+                } catch (Throwable t) {
+                    HookBridge.log("CapsuleBar location fallback fail: " + t);
+                }
+            }
+            return ok ? (target ? "定位已开启" : "定位已关闭") : "切换定位失败";
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar location fail: " + t);
+            return "切换定位失败";
+        }
     }
 
     private static String toggleFlashlight(Context context) {
@@ -352,6 +438,35 @@ public final class GestureExecutor {
             HookBridge.log("CapsuleBar screenshot fallback fail: " + t);
         }
         return "截屏触发失败";
+    }
+
+    private static String toggleMediaPlayPause(Context context) {
+        try {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                long now = SystemClock.uptimeMillis();
+                KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0);
+                KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0);
+                am.dispatchMediaKeyEvent(down);
+                am.dispatchMediaKeyEvent(up);
+                return null;
+            }
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar media play/pause AudioManager fail: " + t);
+        }
+
+        try {
+            Class<?> imCls = Class.forName("android.hardware.input.InputManager");
+            Object im = imCls.getMethod("getInstance").invoke(null);
+            Method inject = imCls.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+            long now = SystemClock.uptimeMillis();
+            inject.invoke(im, new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0), 0);
+            inject.invoke(im, new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0), 0);
+            return null;
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar media play/pause fallback fail: " + t);
+        }
+        return "媒体控制触发失败";
     }
 
     private static void expandStatusBar(Context context, boolean quickSettings) {

@@ -3,8 +3,12 @@ package com.circular.evox;
 import android.content.Intent;
 import android.graphics.Color;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 /**
- * 共享手势、样式、布局缩放、覆盖范围与颜色配置及跨进程广播协议。
+ * 共享手势、样式、布局缩放、覆盖范围、自定义显示项、防烧屏与颜色配置及跨进程广播协议。
  */
 public final class GestureConfig {
 
@@ -22,6 +26,9 @@ public final class GestureConfig {
     public static final String KEY_TAP_ACTION = "tap_action";
     public static final String KEY_TAP_TILE_SPEC = "tap_tile_spec";
     public static final String KEY_TAP_TILE_LABEL = "tap_tile_label";
+    public static final String KEY_DOUBLE_TAP_ACTION = "double_tap_action";
+    public static final String KEY_DOUBLE_TAP_TILE_SPEC = "double_tap_tile_spec";
+    public static final String KEY_DOUBLE_TAP_TILE_LABEL = "double_tap_tile_label";
     public static final String KEY_LONG_ACTION = "long_press_action";
     public static final String KEY_LONG_TILE_SPEC = "long_press_tile_spec";
     public static final String KEY_LONG_TILE_LABEL = "long_press_tile_label";
@@ -38,6 +45,7 @@ public final class GestureConfig {
     public static final String KEY_SHOW_QS_HEADER = "show_qs_header";
     public static final String KEY_COLOR_MODE = "color_mode";
     public static final String KEY_CUSTOM_CHARGE_COLOR = "custom_charge_color";
+    public static final String KEY_CUSTOM_FAST_CHARGE_COLOR = "custom_fast_charge_color";
     public static final String KEY_CUSTOM_LOW_BATT_COLOR = "custom_low_batt_color";
     public static final String KEY_CUSTOM_POWER_SAVE_COLOR = "custom_power_save_color";
     public static final String KEY_CUSTOM_VPN_COLOR = "custom_vpn_color";
@@ -46,6 +54,18 @@ public final class GestureConfig {
     public static final String KEY_CAPSULE_FILL_ENABLED = "capsule_fill_enabled";
     public static final String KEY_CAPSULE_FILL_COLOR = "capsule_fill_color";
     public static final String KEY_CAPSULE_FILL_ALPHA = "capsule_fill_alpha";
+
+    // 新增：自适应宽度、自定义显示项、防烧屏与桌面图标开关
+    public static final String KEY_ADAPTIVE_WIDTH = "adaptive_width";
+    public static final String KEY_CAPSULE_ITEMS = "capsule_items";
+    public static final String KEY_CAPSULE_MAX_ITEMS = "capsule_max_items";
+    public static final String KEY_RING_CENTER_ITEM = "ring_center_item";
+    public static final String KEY_ANTI_BURN_IN = "anti_burn_in";
+    public static final String KEY_CHARGING_WAVY_PROGRESS = "charging_wavy_progress";
+    public static final String KEY_CAPSULE_SEPARATOR_DOT = "capsule_separator_dot";
+    public static final String KEY_SHADE_GLIDE_ANIM = "shade_glide_anim";
+    public static final String KEY_DUAL_CELL_BATTERY = "dual_cell_battery";
+    public static final String KEY_HIDE_LAUNCHER_ICON = "hide_launcher_icon";
 
     // 样式常量
     public static final String STYLE_CAPSULE = "capsule";
@@ -61,13 +81,68 @@ public final class GestureConfig {
     public static final String COLOR_MODE_OFF = "off";
 
     public static final int DEFAULT_CAPSULE_FILL_ALPHA = 30;
+    public static final int DEFAULT_CAPSULE_MAX_ITEMS = 5;
+    public static final int MIN_CAPSULE_ITEMS = 2;
+    public static final int MAX_CAPSULE_ITEMS_LIMIT = 8;
 
     // 默认自定义色值
     public static final int DEFAULT_CUSTOM_CHARGE_COLOR = Color.parseColor("#60A5FA");
+    public static final int DEFAULT_CUSTOM_FAST_CHARGE_COLOR = Color.parseColor("#2563EB");
     public static final int DEFAULT_CUSTOM_LOW_BATT_COLOR = Color.parseColor("#FF897D");
     public static final int DEFAULT_CUSTOM_POWER_SAVE_COLOR = Color.parseColor("#FDD663");
     public static final int DEFAULT_CUSTOM_VPN_COLOR = Color.parseColor("#4285F4");
     public static final int DEFAULT_CAPSULE_FILL_COLOR = Color.parseColor("#55000000");
+
+    // 自定义显示项目 ID（胶囊模式最少 2 项、最多 capsuleMaxItems 项；圆环中心最多 1 项）
+    public static final String SLOT_NET = "net";
+    public static final String SLOT_BATTERY = "battery";
+    public static final String SLOT_BLUETOOTH = "bluetooth";
+    public static final String SLOT_NFC = "nfc";
+    public static final String SLOT_WATTAGE = "wattage";
+    public static final String SLOT_RINGER = "ringer";
+    public static final String SLOT_ALARM = "alarm";
+    public static final String SLOT_LOCATION = "location";
+    public static final String SLOT_DND = "dnd";
+    public static final String SLOT_HOTSPOT = "hotspot";
+    public static final String SLOT_TEMP = "temp";
+    public static final String SLOT_AIRPLANE = "airplane";
+    public static final String SLOT_NET_SPEED = "net_speed";
+    public static final String SLOT_NONE = "none";
+
+    public static final String DEFAULT_CAPSULE_ITEMS = SLOT_NET + "," + SLOT_BATTERY;
+    public static final String DEFAULT_RING_CENTER_ITEM = SLOT_NET;
+
+    public static final String[] SLOT_VALUES = new String[]{
+            SLOT_NET,
+            SLOT_BATTERY,
+            SLOT_BLUETOOTH,
+            SLOT_NFC,
+            SLOT_WATTAGE,
+            SLOT_RINGER,
+            SLOT_ALARM,
+            SLOT_LOCATION,
+            SLOT_DND,
+            SLOT_HOTSPOT,
+            SLOT_TEMP,
+            SLOT_AIRPLANE,
+            SLOT_NET_SPEED
+    };
+
+    public static final String[] SLOT_LABELS = new String[]{
+            "Wi-Fi / 移动数据",
+            "电量数字",
+            "蓝牙连接",
+            "NFC 状态",
+            "功耗 / 充电功率",
+            "响铃模式（响铃 / 震动 / 静音）",
+            "闹钟",
+            "定位（GPS）",
+            "勿扰模式",
+            "移动热点",
+            "电池温度",
+            "飞行模式",
+            "上下行网速"
+    };
 
     // 手势动作 ID
     public static final String ACTION_NONE = "none";
@@ -75,6 +150,7 @@ public final class GestureConfig {
     public static final String ACTION_POWER_SAVE = "power_save";
     public static final String ACTION_WIFI = "wifi";
     public static final String ACTION_BLUETOOTH = "bluetooth";
+    public static final String ACTION_LOCATION = "location";
     public static final String ACTION_FLASHLIGHT = "flashlight";
     public static final String ACTION_AUTO_ROTATE = "auto_rotate";
     public static final String ACTION_DND = "dnd";
@@ -82,11 +158,13 @@ public final class GestureConfig {
     public static final String ACTION_AIRPLANE = "airplane";
     public static final String ACTION_LOCK_SCREEN = "lock_screen";
     public static final String ACTION_SCREENSHOT = "screenshot";
+    public static final String ACTION_MEDIA_PLAY_PAUSE = "media_play_pause";
     public static final String ACTION_EXPAND_NOTIF = "expand_notif";
     public static final String ACTION_EXPAND_QS = "expand_qs";
     public static final String ACTION_QS_TILE = "qs_tile";
 
     public static final String DEFAULT_TAP_ACTION = ACTION_MOBILE_DATA;
+    public static final String DEFAULT_DOUBLE_TAP_ACTION = ACTION_MEDIA_PLAY_PAUSE;
     public static final String DEFAULT_LONG_ACTION = ACTION_POWER_SAVE;
     public static final int DEFAULT_LOW_BATT_THRESHOLD = 20;
 
@@ -96,6 +174,7 @@ public final class GestureConfig {
             ACTION_POWER_SAVE,
             ACTION_WIFI,
             ACTION_BLUETOOTH,
+            ACTION_LOCATION,
             ACTION_FLASHLIGHT,
             ACTION_AUTO_ROTATE,
             ACTION_DND,
@@ -103,6 +182,7 @@ public final class GestureConfig {
             ACTION_AIRPLANE,
             ACTION_LOCK_SCREEN,
             ACTION_SCREENSHOT,
+            ACTION_MEDIA_PLAY_PAUSE,
             ACTION_EXPAND_NOTIF,
             ACTION_EXPAND_QS,
             ACTION_QS_TILE
@@ -114,6 +194,7 @@ public final class GestureConfig {
             "开关省电模式",
             "开关 Wi-Fi",
             "开关蓝牙",
+            "开关定位（GPS）",
             "开关手电筒",
             "开关自动旋转",
             "开关勿扰模式",
@@ -121,6 +202,7 @@ public final class GestureConfig {
             "开关飞行模式",
             "息屏锁屏",
             "截取屏幕",
+            "暂停 / 继续播放",
             "展开通知栏",
             "展开快捷设置面板",
             "改变指定快捷磁贴状态"
@@ -129,6 +211,10 @@ public final class GestureConfig {
     public String tapAction = DEFAULT_TAP_ACTION;
     public String tapTileSpec = "";
     public String tapTileLabel = "";
+
+    public String doubleTapAction = DEFAULT_DOUBLE_TAP_ACTION;
+    public String doubleTapTileSpec = "";
+    public String doubleTapTileLabel = "";
 
     public String longAction = DEFAULT_LONG_ACTION;
     public String longTileSpec = "";
@@ -147,6 +233,7 @@ public final class GestureConfig {
 
     public String colorMode = COLOR_MODE_MONET;
     public int customChargeColor = DEFAULT_CUSTOM_CHARGE_COLOR;
+    public int customFastChargeColor = DEFAULT_CUSTOM_FAST_CHARGE_COLOR;
     public int customLowBattColor = DEFAULT_CUSTOM_LOW_BATT_COLOR;
     public int customPowerSaveColor = DEFAULT_CUSTOM_POWER_SAVE_COLOR;
     public int customVpnColor = DEFAULT_CUSTOM_VPN_COLOR;
@@ -156,6 +243,16 @@ public final class GestureConfig {
     public boolean capsuleFillEnabled = false;
     public int capsuleFillColor = DEFAULT_CAPSULE_FILL_COLOR;
     public int capsuleFillAlpha = DEFAULT_CAPSULE_FILL_ALPHA;
+
+    public boolean adaptiveWidth = true;
+    public String capsuleItems = DEFAULT_CAPSULE_ITEMS;
+    public int capsuleMaxItems = DEFAULT_CAPSULE_MAX_ITEMS;
+    public String ringCenterItem = DEFAULT_RING_CENTER_ITEM;
+    public boolean antiBurnIn = true;
+    public boolean chargingWavyProgress = false;
+    public boolean capsuleSeparatorDot = true;
+    public boolean shadeGlideAnim = true;
+    public boolean dualCellBattery = false;
 
     public static String getActionLabel(String action) {
         if (action == null) return ACTION_LABELS[0];
@@ -173,8 +270,84 @@ public final class GestureConfig {
         return 0;
     }
 
+    public static String getSlotLabel(String slotId) {
+        if (slotId == null || slotId.isEmpty() || SLOT_NONE.equals(slotId)) return "不显示";
+        for (int i = 0; i < SLOT_VALUES.length; i++) {
+            if (SLOT_VALUES[i].equals(slotId)) return SLOT_LABELS[i];
+        }
+        return slotId;
+    }
+
+    public static int getSlotIndex(String slotId) {
+        if (slotId == null) return -1;
+        for (int i = 0; i < SLOT_VALUES.length; i++) {
+            if (SLOT_VALUES[i].equals(slotId)) return i;
+        }
+        return -1;
+    }
+
+    public static List<String> parseCapsuleItems(String raw, int maxItems) {
+        int limit = clampMaxItems(maxItems);
+        List<String> out = new ArrayList<>();
+        if (raw != null && !raw.trim().isEmpty()) {
+            String[] parts = raw.split(",");
+            for (String p : parts) {
+                String id = p.trim();
+                if (getSlotIndex(id) >= 0 && !out.contains(id)) {
+                    out.add(id);
+                    if (out.size() >= limit) break;
+                }
+            }
+        }
+        if (out.size() < MIN_CAPSULE_ITEMS) {
+            for (String def : Arrays.asList(SLOT_NET, SLOT_BATTERY)) {
+                if (!out.contains(def)) {
+                    out.add(def);
+                    if (out.size() >= MIN_CAPSULE_ITEMS) break;
+                }
+            }
+        }
+        return out;
+    }
+
+    public static String joinCapsuleItems(List<String> items) {
+        if (items == null || items.isEmpty()) return DEFAULT_CAPSULE_ITEMS;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(items.get(i));
+        }
+        return sb.toString();
+    }
+
+    public static String formatCapsuleItemsSummary(String raw, int maxItems) {
+        List<String> list = parseCapsuleItems(raw, maxItems);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            String id = list.get(i);
+            if (SLOT_NET.equals(id)) sb.append("网络");
+            else if (SLOT_BATTERY.equals(id)) sb.append("电量");
+            else if (SLOT_BLUETOOTH.equals(id)) sb.append("蓝牙");
+            else if (SLOT_NFC.equals(id)) sb.append("NFC");
+            else if (SLOT_WATTAGE.equals(id)) sb.append("功率");
+            else if (SLOT_RINGER.equals(id)) sb.append("响铃");
+            else if (SLOT_ALARM.equals(id)) sb.append("闹钟");
+            else if (SLOT_LOCATION.equals(id)) sb.append("定位");
+            else if (SLOT_DND.equals(id)) sb.append("勿扰");
+            else if (SLOT_HOTSPOT.equals(id)) sb.append("热点");
+            else if (SLOT_TEMP.equals(id)) sb.append("温度");
+            else if (SLOT_AIRPLANE.equals(id)) sb.append("飞行");
+            else if (SLOT_NET_SPEED.equals(id)) sb.append("网速");
+            else sb.append(id);
+        }
+        return sb.toString() + " (" + list.size() + "/" + clampMaxItems(maxItems) + ")";
+    }
+
     public boolean hasAnyGesture() {
-        return !ACTION_NONE.equals(tapAction) || !ACTION_NONE.equals(longAction);
+        return !ACTION_NONE.equals(tapAction)
+                || !ACTION_NONE.equals(doubleTapAction)
+                || !ACTION_NONE.equals(longAction);
     }
 
     public void readFromIntent(Intent intent) {
@@ -182,6 +355,9 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_TAP_ACTION)) tapAction = nonNull(intent.getStringExtra(KEY_TAP_ACTION), DEFAULT_TAP_ACTION);
         if (intent.hasExtra(KEY_TAP_TILE_SPEC)) tapTileSpec = nonNull(intent.getStringExtra(KEY_TAP_TILE_SPEC), "");
         if (intent.hasExtra(KEY_TAP_TILE_LABEL)) tapTileLabel = nonNull(intent.getStringExtra(KEY_TAP_TILE_LABEL), "");
+        if (intent.hasExtra(KEY_DOUBLE_TAP_ACTION)) doubleTapAction = nonNull(intent.getStringExtra(KEY_DOUBLE_TAP_ACTION), DEFAULT_DOUBLE_TAP_ACTION);
+        if (intent.hasExtra(KEY_DOUBLE_TAP_TILE_SPEC)) doubleTapTileSpec = nonNull(intent.getStringExtra(KEY_DOUBLE_TAP_TILE_SPEC), "");
+        if (intent.hasExtra(KEY_DOUBLE_TAP_TILE_LABEL)) doubleTapTileLabel = nonNull(intent.getStringExtra(KEY_DOUBLE_TAP_TILE_LABEL), "");
         if (intent.hasExtra(KEY_LONG_ACTION)) longAction = nonNull(intent.getStringExtra(KEY_LONG_ACTION), DEFAULT_LONG_ACTION);
         if (intent.hasExtra(KEY_LONG_TILE_SPEC)) longTileSpec = nonNull(intent.getStringExtra(KEY_LONG_TILE_SPEC), "");
         if (intent.hasExtra(KEY_LONG_TILE_LABEL)) longTileLabel = nonNull(intent.getStringExtra(KEY_LONG_TILE_LABEL), "");
@@ -197,6 +373,7 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_SHOW_QS_HEADER)) showOnQsHeader = intent.getBooleanExtra(KEY_SHOW_QS_HEADER, false);
         if (intent.hasExtra(KEY_COLOR_MODE)) colorMode = nonNull(intent.getStringExtra(KEY_COLOR_MODE), COLOR_MODE_MONET);
         if (intent.hasExtra(KEY_CUSTOM_CHARGE_COLOR)) customChargeColor = intent.getIntExtra(KEY_CUSTOM_CHARGE_COLOR, DEFAULT_CUSTOM_CHARGE_COLOR);
+        if (intent.hasExtra(KEY_CUSTOM_FAST_CHARGE_COLOR)) customFastChargeColor = intent.getIntExtra(KEY_CUSTOM_FAST_CHARGE_COLOR, DEFAULT_CUSTOM_FAST_CHARGE_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_LOW_BATT_COLOR)) customLowBattColor = intent.getIntExtra(KEY_CUSTOM_LOW_BATT_COLOR, DEFAULT_CUSTOM_LOW_BATT_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_POWER_SAVE_COLOR)) customPowerSaveColor = intent.getIntExtra(KEY_CUSTOM_POWER_SAVE_COLOR, DEFAULT_CUSTOM_POWER_SAVE_COLOR);
         if (intent.hasExtra(KEY_CUSTOM_VPN_COLOR)) customVpnColor = intent.getIntExtra(KEY_CUSTOM_VPN_COLOR, DEFAULT_CUSTOM_VPN_COLOR);
@@ -205,12 +382,25 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_CAPSULE_FILL_ENABLED)) capsuleFillEnabled = intent.getBooleanExtra(KEY_CAPSULE_FILL_ENABLED, false);
         if (intent.hasExtra(KEY_CAPSULE_FILL_COLOR)) capsuleFillColor = intent.getIntExtra(KEY_CAPSULE_FILL_COLOR, DEFAULT_CAPSULE_FILL_COLOR);
         if (intent.hasExtra(KEY_CAPSULE_FILL_ALPHA)) capsuleFillAlpha = clampFillAlpha(intent.getIntExtra(KEY_CAPSULE_FILL_ALPHA, DEFAULT_CAPSULE_FILL_ALPHA));
+
+        if (intent.hasExtra(KEY_ADAPTIVE_WIDTH)) adaptiveWidth = intent.getBooleanExtra(KEY_ADAPTIVE_WIDTH, true);
+        if (intent.hasExtra(KEY_CAPSULE_MAX_ITEMS)) capsuleMaxItems = clampMaxItems(intent.getIntExtra(KEY_CAPSULE_MAX_ITEMS, DEFAULT_CAPSULE_MAX_ITEMS));
+        if (intent.hasExtra(KEY_CAPSULE_ITEMS)) capsuleItems = joinCapsuleItems(parseCapsuleItems(intent.getStringExtra(KEY_CAPSULE_ITEMS), capsuleMaxItems));
+        if (intent.hasExtra(KEY_RING_CENTER_ITEM)) ringCenterItem = nonNull(intent.getStringExtra(KEY_RING_CENTER_ITEM), DEFAULT_RING_CENTER_ITEM);
+        if (intent.hasExtra(KEY_ANTI_BURN_IN)) antiBurnIn = intent.getBooleanExtra(KEY_ANTI_BURN_IN, true);
+        if (intent.hasExtra(KEY_CHARGING_WAVY_PROGRESS)) chargingWavyProgress = intent.getBooleanExtra(KEY_CHARGING_WAVY_PROGRESS, false);
+        if (intent.hasExtra(KEY_CAPSULE_SEPARATOR_DOT)) capsuleSeparatorDot = intent.getBooleanExtra(KEY_CAPSULE_SEPARATOR_DOT, true);
+        if (intent.hasExtra(KEY_SHADE_GLIDE_ANIM)) shadeGlideAnim = intent.getBooleanExtra(KEY_SHADE_GLIDE_ANIM, true);
+        if (intent.hasExtra(KEY_DUAL_CELL_BATTERY)) dualCellBattery = intent.getBooleanExtra(KEY_DUAL_CELL_BATTERY, false);
     }
 
     public void writeToIntent(Intent intent) {
         intent.putExtra(KEY_TAP_ACTION, tapAction);
         intent.putExtra(KEY_TAP_TILE_SPEC, tapTileSpec);
         intent.putExtra(KEY_TAP_TILE_LABEL, tapTileLabel);
+        intent.putExtra(KEY_DOUBLE_TAP_ACTION, doubleTapAction);
+        intent.putExtra(KEY_DOUBLE_TAP_TILE_SPEC, doubleTapTileSpec);
+        intent.putExtra(KEY_DOUBLE_TAP_TILE_LABEL, doubleTapTileLabel);
         intent.putExtra(KEY_LONG_ACTION, longAction);
         intent.putExtra(KEY_LONG_TILE_SPEC, longTileSpec);
         intent.putExtra(KEY_LONG_TILE_LABEL, longTileLabel);
@@ -226,6 +416,7 @@ public final class GestureConfig {
         intent.putExtra(KEY_SHOW_QS_HEADER, showOnQsHeader);
         intent.putExtra(KEY_COLOR_MODE, colorMode);
         intent.putExtra(KEY_CUSTOM_CHARGE_COLOR, customChargeColor);
+        intent.putExtra(KEY_CUSTOM_FAST_CHARGE_COLOR, customFastChargeColor);
         intent.putExtra(KEY_CUSTOM_LOW_BATT_COLOR, customLowBattColor);
         intent.putExtra(KEY_CUSTOM_POWER_SAVE_COLOR, customPowerSaveColor);
         intent.putExtra(KEY_CUSTOM_VPN_COLOR, customVpnColor);
@@ -234,14 +425,25 @@ public final class GestureConfig {
         intent.putExtra(KEY_CAPSULE_FILL_ENABLED, capsuleFillEnabled);
         intent.putExtra(KEY_CAPSULE_FILL_COLOR, capsuleFillColor);
         intent.putExtra(KEY_CAPSULE_FILL_ALPHA, clampFillAlpha(capsuleFillAlpha));
+
+        intent.putExtra(KEY_ADAPTIVE_WIDTH, adaptiveWidth);
+        intent.putExtra(KEY_CAPSULE_MAX_ITEMS, clampMaxItems(capsuleMaxItems));
+        intent.putExtra(KEY_CAPSULE_ITEMS, joinCapsuleItems(parseCapsuleItems(capsuleItems, capsuleMaxItems)));
+        intent.putExtra(KEY_RING_CENTER_ITEM, ringCenterItem);
+        intent.putExtra(KEY_ANTI_BURN_IN, antiBurnIn);
+        intent.putExtra(KEY_CHARGING_WAVY_PROGRESS, chargingWavyProgress);
+        intent.putExtra(KEY_CAPSULE_SEPARATOR_DOT, capsuleSeparatorDot);
+        intent.putExtra(KEY_SHADE_GLIDE_ANIM, shadeGlideAnim);
+        intent.putExtra(KEY_DUAL_CELL_BATTERY, dualCellBattery);
     }
 
     public static int clampThreshold(int v) { return Math.max(0, Math.min(50, v)); }
-    public static int clampOffsetX(int v) { return Math.max(-24, Math.min(24, v)); }
+    public static int clampOffsetX(int v) { return Math.max(-36, Math.min(36, v)); }
     public static int clampOffsetY(int v) { return Math.max(-12, Math.min(12, v)); }
     public static int clampScale(int v) { return Math.max(60, Math.min(150, v)); }
     public static int clampInnerGap(int v) { return Math.max(-8, Math.min(8, v)); }
     public static int clampFillAlpha(int v) { return Math.max(0, Math.min(100, v)); }
+    public static int clampMaxItems(int v) { return Math.max(MIN_CAPSULE_ITEMS, Math.min(MAX_CAPSULE_ITEMS_LIMIT, v)); }
 
     private static String nonNull(String s, String fallback) {
         return s != null ? s : fallback;
