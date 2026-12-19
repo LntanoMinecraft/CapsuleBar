@@ -129,6 +129,20 @@ public final class ComposeBridge {
         }
     }
 
+    public void updateHomeTintFromArgs(Object[] args) {
+        if (function0InvokeMethod == null || args == null) return;
+        for (Object a : args) {
+            if (a != null && a.getClass().getName().contains("Lambda")) {
+                try {
+                    Object res = function0InvokeMethod.invoke(a);
+                    if (res instanceof Boolean) {
+                        ctx.viewManager.updateHomeTint(((Boolean) res) ? Color.BLACK : Color.WHITE);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     public void updateShadeTintFromArgs(Object[] args) {
         if (args == null) return;
         for (Object a : args) {

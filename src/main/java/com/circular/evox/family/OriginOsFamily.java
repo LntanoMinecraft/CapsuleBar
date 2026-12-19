@@ -9,7 +9,7 @@ import com.circular.evox.HookBridge;
  * - 电池：VivoBatteryMeterView（继承 BatteryMeterView）及 VivoBatteryIconBaseView 子类（Cir/Hor/Ver）
  * - 信号 / Wi-Fi / 槽位图标：VivoMobileSignal、VivoStatusBarDeputyWifiView、ColoredStatusBarIconView
  * - 锁屏状态栏：VivoKeyguardStatusBarView（含 mStatusIcons / mStatusBarEndSide）
- * - 控制中心顶栏豁免：VivoQsStatusContainer、VivoSplitQsStatusBarContainer
+ * - 控制中心顶栏豁免：VivoQsStatusContainer、VivoSplitQsStatusBarContainer 及常见下拉顶栏容器（防止遮挡左上角运营商文字）
  * - 主状态栏 / 反色 / 磁贴：沿用 AOSP View 体系（PhoneStatusBarView / DarkIconDispatcherImpl / IconManager / CurrentTilesInteractorImpl）
  */
 public final class OriginOsFamily extends BaseViewFamily {
@@ -76,10 +76,15 @@ public final class OriginOsFamily extends BaseViewFamily {
                         "com.vivo.systemui.statusbar.phone.VivoKeyguardStatusBarView"
                 )
                 .addKeyguardClassKeywords("VivoKeyguardStatusBarView")
-                // 5. OriginOS 控制中心 / 分栏控制中心顶栏区域豁免关键字
+                // 5. OriginOS 控制中心 / 分栏控制中心 / 下拉通知顶栏区域关键字（避免误挂载到左侧运营商文字区域）
                 .addQsHeaderClassKeywords(
                         "VivoQsStatusContainer",
-                        "VivoSplitQsStatusBarContainer"
+                        "VivoSplitQsStatusBarContainer",
+                        "VivoQsStatusBar",
+                        "VivoStatusBarHeader",
+                        "VivoControlCenterHeader",
+                        "VivoNotificationHeader",
+                        "VivoQsHeader"
                 );
     }
 }

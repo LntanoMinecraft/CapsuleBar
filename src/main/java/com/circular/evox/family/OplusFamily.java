@@ -314,11 +314,12 @@ public final class OplusFamily extends BaseViewFamily {
 
                 View existing = findShadeCapsuleInController(ctrl);
                 if (existing == null) {
-                    disableClippingUpwards(target, 2);
+                    disableClippingUpwards(target, 8);
 
                     ctx.viewManager.ensureControlReceiver(target.getContext());
                     CircularStatusView cv = ctx.viewManager.createConfiguredView(
                             target.getContext(), CapsuleViewManager.SHADE_VIEW_TAG);
+                    cv.baseEndMarginDp = 4;
                     float density = target.getResources().getDisplayMetrics().density;
                     LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,

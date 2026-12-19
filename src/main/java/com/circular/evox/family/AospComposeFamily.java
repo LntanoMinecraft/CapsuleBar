@@ -23,6 +23,8 @@ public final class AospComposeFamily extends BaseViewFamily {
     private final ThreadLocal<Boolean> inKeyguardStatusBarCompose = new ThreadLocal<>();
     private final java.util.Set<Object> keyguardBatteryVms = java.util.Collections.synchronizedSet(
             java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+    private final java.util.Set<Object> homeBatteryVms = java.util.Collections.synchronizedSet(
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
     @Override
     public String getId() {
@@ -69,6 +71,13 @@ public final class AospComposeFamily extends BaseViewFamily {
                 @Override
                 protected void before(HookBridge.HookParam cb) {
                     inStatusBarCompose.set(Boolean.TRUE);
+                    if (cb.args != null) {
+                        for (Object arg : cb.args) {
+                            if (arg != null && arg.getClass().getName().contains("BatteryViewModel")) {
+                                homeBatteryVms.add(arg);
+                            }
+                        }
+                    }
                 }
 
                 @Override
@@ -83,6 +92,7 @@ public final class AospComposeFamily extends BaseViewFamily {
                     Object[] args = cb.args;
                     if (args != null && args.length > 0 && args[0] instanceof android.view.ViewGroup) {
                         final android.view.ViewGroup rootVg = (android.view.ViewGroup) args[0];
+                        ctx.viewManager.loadSysuiCacheIfNeeded(rootVg.getContext());
                         rootVg.postDelayed(() -> {
                             if (ctx.viewManager.isComposeHomeSlotMounted()) return;
                             ctx.mountHelper.attachToComposeRoot(rootVg);
@@ -129,10 +139,15 @@ public final class AospComposeFamily extends BaseViewFamily {
                     boolean isKg = inKg || (args != null && args.length > 0 && args[0] != null
                             && keyguardBatteryVms.contains(args[0]));
                     boolean inHome = Boolean.TRUE.equals(inStatusBarCompose.get());
+                    if (inHome && args != null && args.length > 0 && args[0] != null) {
+                        homeBatteryVms.add(args[0]);
+                    }
+                    boolean isHome = inHome || (args != null && args.length > 0 && args[0] != null
+                            && homeBatteryVms.contains(args[0]));
 
                     if (isKg) {
                         if (!ctx.viewManager.getConfig().showOnLockscreen) return;
-                    } else if (!inHome) {
+                    } else if (!isHome) {
                         if (ctx.viewManager.isKeyguardShowing() && ctx.viewManager.getConfig().showOnLockscreen) {
                             cb.returnAndSkip(null);
                         }
@@ -142,6 +157,8 @@ public final class AospComposeFamily extends BaseViewFamily {
                     if (useComposeSlot && args != null) {
                         if (isKg) {
                             bridge.updateKeyguardTintFromArgs(args);
+                        } else {
+                            bridge.updateHomeTintFromArgs(args);
                         }
                         Object composer = bridge.findComposerArg(args);
                         if (composer != null && bridge.invokeBatterySlot(composer, isKg)) {

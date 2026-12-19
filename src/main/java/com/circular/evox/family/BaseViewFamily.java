@@ -139,7 +139,7 @@ public abstract class BaseViewFamily implements RomFamily {
                             }
                         }
                         if (mount.isSignalOrWifiView(child)) {
-                            child.setVisibility(View.GONE);
+                            mount.collapseHiddenView(child);
                         }
                     }
                 }
@@ -207,6 +207,17 @@ public abstract class BaseViewFamily implements RomFamily {
 
     protected boolean shouldBlockIconManagerLocation(Object iconManager, HookContext ctx) {
         if (iconManager == null) return true;
+        if (!ctx.viewManager.isSysuiCacheLoaded()) {
+            android.content.Context c = null;
+            Object ctxObj = HookBridge.getObjectField(iconManager, "mContext");
+            if (ctxObj instanceof android.content.Context) {
+                c = (android.content.Context) ctxObj;
+            } else {
+                Object grp = HookBridge.getObjectField(iconManager, "mGroup");
+                if (grp instanceof View) c = ((View) grp).getContext();
+            }
+            if (c != null) ctx.viewManager.loadSysuiCacheIfNeeded(c);
+        }
         Object loc = HookBridge.getObjectField(iconManager, "mLocation");
         if (loc == null) return true;
         String ls = String.valueOf(loc).toUpperCase(Locale.US);
@@ -395,6 +406,15 @@ public abstract class BaseViewFamily implements RomFamily {
                     @Override
                     protected void after(HookBridge.HookParam cb) {
                         try {
+                            Object useTint = HookBridge.getObjectField(cb.thisObject, "mUseTint");
+                            if (Boolean.FALSE.equals(useTint)) {
+                                Object intensity = HookBridge.getObjectField(cb.thisObject, "mDarkIntensity");
+                                if (intensity instanceof Float) {
+                                    int tint = ((Float) intensity) > 0.5f ? 0xCC000000 : android.graphics.Color.WHITE;
+                                    ctx.viewManager.updateHomeTint(tint);
+                                    return;
+                                }
+                            }
                             Object tintObj = HookBridge.getObjectField(cb.thisObject, "mIconTint");
                             if (!(tintObj instanceof Integer)) return;
                             ctx.viewManager.updateHomeTint((Integer) tintObj);
@@ -416,6 +436,37 @@ public abstract class BaseViewFamily implements RomFamily {
                     Object[] args = cb.args;
                     if (args != null && args.length > 0 && args[0] instanceof Boolean) {
                         ctx.viewManager.setKeyguardShowing((Boolean) args[0]);
+                    }
+                }
+            });
+            if (hasDeclaredMethod(kgStateCtrl, "notifyKeyguardGoingAway")) {
+                HookBridge.hookAllMethods(kgStateCtrl, "notifyKeyguardGoingAway", new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        Object[] args = cb.args;
+                        if (args != null && args.length > 0 && Boolean.TRUE.equals(args[0])) {
+                            ctx.viewManager.setKeyguardShowing(false);
+                        }
+                    }
+                });
+            }
+        }
+        // 同步监听 StatusBarStateControllerImpl.setState：STATE_SHADE(0) 立即恢复非锁屏态，防止 Android 16/17 仅走状态机解锁时漏触
+        Class<?> sbStateCtrl = HookBridge.findClassIfExists(
+                "com.android.systemui.statusbar.StatusBarStateControllerImpl", cl);
+        if (sbStateCtrl != null && hasDeclaredMethod(sbStateCtrl, "setState")) {
+            ctx.recordHit("kgState");
+            HookBridge.hookAllMethods(sbStateCtrl, "setState", new HookBridge.HookCallback() {
+                @Override
+                protected void after(HookBridge.HookParam cb) {
+                    Object[] args = cb.args;
+                    if (args != null && args.length > 0 && args[0] instanceof Integer) {
+                        int st = (Integer) args[0];
+                        if (st == 0) {
+                            ctx.viewManager.setKeyguardShowing(false);
+                        } else if (st == 1) {
+                            ctx.viewManager.setKeyguardShowing(true);
+                        }
                     }
                 }
             });
@@ -508,15 +559,43 @@ public abstract class BaseViewFamily implements RomFamily {
                             if (vm.getConfig().showOnLockscreen) {
                                 kgView.post(() -> {
                                     mount.hideKeyguardNativeBattery(kgView);
-                                    mount.tryAttachToRoot(kgView, false);
+                                    if (ViewMountHelper.findExistingCapsuleView(kgView) == null) {
+                                        mount.tryAttachToRoot(kgView, false);
+                                    }
                                 });
                                 kgView.postDelayed(() -> {
                                     if (vm.getConfig().showOnLockscreen) {
                                         mount.hideKeyguardNativeBattery(kgView);
-                                        mount.tryAttachToRoot(kgView, false);
+                                        if (ViewMountHelper.findExistingCapsuleView(kgView) == null) {
+                                            mount.tryAttachToRoot(kgView, false);
+                                        }
                                     }
                                 }, 500);
+                                kgView.postDelayed(() -> {
+                                    if (vm.getConfig().showOnLockscreen
+                                            && ViewMountHelper.findExistingCapsuleView(kgView) == null) {
+                                        mount.hideKeyguardNativeBattery(kgView);
+                                        mount.tryAttachToRoot(kgView, false);
+                                    }
+                                }, 1400);
                             }
+                            kgView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                                @Override
+                                public void onViewAttachedToWindow(View v) {
+                                    vm.loadSysuiCacheIfNeeded(v.getContext());
+                                    if (vm.getConfig().showOnLockscreen) {
+                                        v.post(() -> {
+                                            mount.hideKeyguardNativeBattery(v);
+                                            if (ViewMountHelper.findExistingCapsuleView(v) == null) {
+                                                mount.tryAttachToRoot(v, false);
+                                            }
+                                        });
+                                    }
+                                }
+
+                                @Override
+                                public void onViewDetachedFromWindow(View v) {}
+                            });
                         }
                     }
                 });
@@ -524,8 +603,15 @@ public abstract class BaseViewFamily implements RomFamily {
             HookBridge.hookAllMethods(kgSbClass, "updateVisibilities", new HookBridge.HookCallback() {
                 @Override
                 protected void after(HookBridge.HookParam cb) {
-                    if (cb.thisObject instanceof View && vm.getConfig().showOnLockscreen) {
-                        mount.hideKeyguardNativeBattery((View) cb.thisObject);
+                    if (cb.thisObject instanceof View) {
+                        View kgView = (View) cb.thisObject;
+                        vm.loadSysuiCacheIfNeeded(kgView.getContext());
+                        if (vm.getConfig().showOnLockscreen) {
+                            mount.hideKeyguardNativeBattery(kgView);
+                            if (ViewMountHelper.findExistingCapsuleView(kgView) == null) {
+                                mount.tryAttachToRoot(kgView, false);
+                            }
+                        }
                     }
                 }
             });

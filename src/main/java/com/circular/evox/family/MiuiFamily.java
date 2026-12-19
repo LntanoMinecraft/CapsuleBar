@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.Space;
 
 import com.circular.evox.CircularStatusView;
@@ -39,7 +40,7 @@ public final class MiuiFamily extends BaseViewFamily {
 
     @Override
     public String getDisplayName() {
-        return "MIUI / HyperOS";
+        return "MIUI 13 / 14";
     }
 
     @Override
@@ -92,7 +93,8 @@ public final class MiuiFamily extends BaseViewFamily {
                         "MiuiHeaderView",
                         "ControlCenterStatusBar",
                         "QSControlCenterHeaderView",
-                        "ControlCenter"
+                        "ControlCenter",
+                        "CcFakeStatusBar"
                 )
                 .addCandidateContainerIds(
                         "system_icon_area"
@@ -175,15 +177,88 @@ public final class MiuiFamily extends BaseViewFamily {
                 HookBridge.HookCallback sbCb = new HookBridge.HookCallback() {
                     @Override
                     protected void after(HookBridge.HookParam cb) {
-                        if (cb.thisObject instanceof ViewGroup) {
+                        if (phoneSb.isInstance(cb.thisObject) && cb.thisObject instanceof ViewGroup) {
                             final ViewGroup sbView = (ViewGroup) cb.thisObject;
                             sbView.post(() -> ensureHomeCapsuleInsideSystemIconArea(sbView, ctx));
                             sbView.postDelayed(() -> ensureHomeCapsuleInsideSystemIconArea(sbView, ctx), 450);
                         }
                     }
                 };
-                HookBridge.hookAllMethods(phoneSb, "onFinishInflate", sbCb);
-                HookBridge.hookAllMethods(phoneSb, "onAttachedToWindow", sbCb);
+                hookMethodOrSuper(phoneSb, "onFinishInflate", sbCb);
+                hookMethodOrSuper(phoneSb, "onAttachedToWindow", sbCb);
+            }
+
+            // HyperOS 3 中部分状态栏容器由 MiuiCollapsedStatusBarFragment.onViewCreated 绑定完成
+            Class<?> miuiFrag = HookBridge.findClassIfExists(
+                    "com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", cl);
+            if (miuiFrag != null) {
+                HookBridge.hookAllMethods(miuiFrag, "onViewCreated", new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        if (cb.args != null && cb.args.length > 0 && cb.args[0] instanceof ViewGroup) {
+                            final ViewGroup root = (ViewGroup) cb.args[0];
+                            root.post(() -> ensureHomeCapsuleInsideSystemIconArea(root, ctx));
+                            root.postDelayed(() -> ensureHomeCapsuleInsideSystemIconArea(root, ctx), 600);
+                        }
+                    }
+                });
+            }
+
+            // HyperOS 4 移除 MiuiCollapsedStatusBarFragment，改由 HomeStatusBarViewBinderImpl.bind(PhoneStatusBarView, ...) 绑定主状态栏
+            Class<?> homeBinder = HookBridge.findClassIfExists(
+                    "com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinderImpl", cl);
+            if (homeBinder != null) {
+                HookBridge.hookAllMethods(homeBinder, "bind", new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        if (cb.args != null && cb.args.length > 0 && cb.args[0] instanceof ViewGroup) {
+                            final ViewGroup sb = (ViewGroup) cb.args[0];
+                            sb.post(() -> ensureHomeCapsuleInsideSystemIconArea(sb, ctx));
+                            sb.postDelayed(() -> ensureHomeCapsuleInsideSystemIconArea(sb, ctx), 500);
+                        }
+                    }
+                });
+            }
+
+            // HyperOS 4 核心容器 MiuiStatusBatteryContainer：直接接管其 mBattery (android.view.View) 槽位，
+            // 让 onMeasure/onLayout 原生排版胶囊并自动将 mStatusIcon（网速等）推到左侧，完美对齐圆角与灵动岛动画
+            Class<?> batContCls = HookBridge.findClassIfExists(
+                    "com.android.systemui.statusbar.views.MiuiStatusBatteryContainer", cl);
+            if (batContCls != null) {
+                HookBridge.HookCallback batContCb = new HookBridge.HookCallback() {
+                    @Override
+                    protected void after(HookBridge.HookParam cb) {
+                        if (batContCls.isInstance(cb.thisObject) && cb.thisObject instanceof ViewGroup) {
+                            final ViewGroup container = (ViewGroup) cb.thisObject;
+                            container.post(() -> attachIntoStatusBatteryContainer(container, null, ctx));
+                            container.postDelayed(() -> attachIntoStatusBatteryContainer(container, null, ctx), 450);
+                            container.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                                @Override
+                                public void onViewAttachedToWindow(View v) {
+                                    container.post(() -> attachIntoStatusBatteryContainer(container, null, ctx));
+                                    container.postDelayed(() -> attachIntoStatusBatteryContainer(container, null, ctx), 300);
+                                }
+
+                                @Override
+                                public void onViewDetachedFromWindow(View v) {
+                                }
+                            });
+                        }
+                    }
+                };
+                HookBridge.hookAllMethods(batContCls, "onFinishInflate", batContCb);
+                if (hasDeclaredMethod(batContCls, "setIsHideBattery")) {
+                    HookBridge.hookAllMethods(batContCls, "setIsHideBattery", new HookBridge.HookCallback() {
+                        @Override
+                        protected void before(HookBridge.HookParam cb) {
+                            if (cb.thisObject instanceof ViewGroup
+                                    && ViewMountHelper.findExistingCapsuleView((ViewGroup) cb.thisObject) != null
+                                    && cb.args != null && cb.args.length > 0 && Boolean.TRUE.equals(cb.args[0])) {
+                                cb.setArg(0, Boolean.FALSE);
+                            }
+                        }
+                    });
+                }
             }
 
             hookHeaderClass(cl, ctx, NOTIF_HEADER, "mBattery", "mSystemIconContainer");
@@ -280,6 +355,7 @@ public final class MiuiFamily extends BaseViewFamily {
                 View existing = ViewMountHelper.findExistingCapsuleView(header);
                 if (existing != null) {
                     if (existing.getParent() == target) {
+                        removeDuplicateCapsulesExcept(header, existing);
                         if (existing instanceof CircularStatusView) {
                             CircularStatusView existingCv = (CircularStatusView) existing;
                             if (existingCv.baseEndMarginDp != desiredEndMarginDp) {
@@ -289,9 +365,7 @@ public final class MiuiFamily extends BaseViewFamily {
                         }
                         return;
                     }
-                    if (existing.getParent() instanceof ViewGroup) {
-                        try { ((ViewGroup) existing.getParent()).removeView(existing); } catch (Throwable ignored) {}
-                    }
+                    removeDuplicateCapsulesExcept(header, null);
                 }
 
                 target.setClipChildren(false);
@@ -367,6 +441,7 @@ public final class MiuiFamily extends BaseViewFamily {
                     target.addView(cv, flp);
                 }
 
+                removeDuplicateCapsulesExcept(header, cv);
                 ctx.viewManager.registerAndBindView(target.getContext(), cv);
             } catch (Throwable t) {
                 HookBridge.log("CapsuleBar MiuiHeaderPatch err: " + t);
@@ -393,6 +468,20 @@ public final class MiuiFamily extends BaseViewFamily {
             return false;
         }
 
+        private static void removeDuplicateCapsulesExcept(View root, View keepCapsule) {
+            if (!(root instanceof ViewGroup)) return;
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                View c = vg.getChildAt(i);
+                if (c == keepCapsule) continue;
+                if (CapsuleViewManager.isOurCapsuleView(c)) {
+                    try { vg.removeViewAt(i); } catch (Throwable ignored) {}
+                } else if (c instanceof ViewGroup) {
+                    removeDuplicateCapsulesExcept(c, keepCapsule);
+                }
+            }
+        }
+
         private static void removeStrayCapsulesOutside(ViewGroup root, View keepArea) {
             for (int i = root.getChildCount() - 1; i >= 0; i--) {
                 View c = root.getChildAt(i);
@@ -405,12 +494,222 @@ public final class MiuiFamily extends BaseViewFamily {
             }
         }
 
+        private static void hookMethodOrSuper(Class<?> startClass, String methodName, HookBridge.HookCallback cb) {
+            Class<?> c = startClass;
+            int depth = 0;
+            while (c != null && c != Object.class && depth < 5) {
+                String cn = c.getName();
+                if (cn.startsWith("android.") || cn.startsWith("java.") || cn.startsWith("androidx.")) {
+                    return;
+                }
+                if (hasDeclaredMethod(c, methodName)) {
+                    HookBridge.hookAllMethods(c, methodName, cb);
+                    return;
+                }
+                c = c.getSuperclass();
+                depth++;
+            }
+        }
+
+        private static ViewGroup resolveSystemIconArea(ViewGroup sbView) {
+            Object areaObj = HookBridge.getObjectField(sbView, "mSystemIconArea");
+            if (areaObj instanceof ViewGroup) return (ViewGroup) areaObj;
+
+            android.content.res.Resources res = sbView.getResources();
+            for (String idName : new String[]{"system_icon_area", "system_icons", "status_bar_end_side_content"}) {
+                int id = res.getIdentifier(idName, "id", "com.android.systemui");
+                if (id != 0) {
+                    View found = sbView.findViewById(id);
+                    if (found instanceof ViewGroup) return (ViewGroup) found;
+                }
+            }
+            Object batCont = HookBridge.getObjectField(sbView, "mStatusBatteryContainer");
+            if (batCont instanceof View && ((View) batCont).getParent() instanceof ViewGroup) {
+                ViewGroup p = (ViewGroup) ((View) batCont).getParent();
+                if (p != sbView) return p;
+            }
+            Object iconsObj = HookBridge.getObjectField(sbView, "mStatusBarStatusIcons");
+            if (iconsObj instanceof View && ((View) iconsObj).getParent() instanceof ViewGroup) {
+                ViewGroup p = (ViewGroup) ((View) iconsObj).getParent();
+                if (p != sbView) return p;
+            }
+            return null;
+        }
+
+        private static ViewGroup.LayoutParams buildConstraintEndLayoutParams(ViewGroup parent, float density, int marginEndDp) {
+            try {
+                Class<?> clpClass = Class.forName("androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
+                        false, parent.getClass().getClassLoader());
+                Object lp = clpClass.getConstructor(int.class, int.class)
+                        .newInstance(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                int parentId = 0; // ConstraintLayout.LayoutParams.PARENT_ID == 0
+                clpClass.getField("endToEnd").setInt(lp, parentId);
+                clpClass.getField("topToTop").setInt(lp, parentId);
+                clpClass.getField("bottomToBottom").setInt(lp, parentId);
+                if (lp instanceof ViewGroup.MarginLayoutParams) {
+                    ((ViewGroup.MarginLayoutParams) lp).setMarginEnd(Math.round(marginEndDp * density));
+                }
+                return (ViewGroup.LayoutParams) lp;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private static boolean setField(Object target, String fieldName, Object value) {
+            if (target == null || fieldName == null) return false;
+            Class<?> c = target.getClass();
+            int depth = 0;
+            while (c != null && c != Object.class && depth < 6) {
+                try {
+                    java.lang.reflect.Field f = c.getDeclaredField(fieldName);
+                    f.setAccessible(true);
+                    f.set(target, value);
+                    return true;
+                } catch (Throwable ignored) {}
+                c = c.getSuperclass();
+                depth++;
+            }
+            return false;
+        }
+
+        private static boolean attachIntoStatusBatteryContainer(ViewGroup batContainer, ViewGroup sbRoot, HookContext ctx) {
+            try {
+                if (batContainer == null) return false;
+                if (!batContainer.getClass().getName().contains("MiuiStatusBatteryContainer")) return false;
+                // HyperOS 4 的桌面主状态栏、锁屏 (KeyguardStatusBarView)、控制中心 (ControlCenterFakeStatusIcons)
+                // 均复用 MiuiStatusBatteryContainer；必须先待其挂入父树后再按所属区域独立分配 Tag，
+                // 严禁锁屏/控制中心实例误删桌面主状态栏的 primaryView。
+                if (sbRoot == null && batContainer.getParent() == null) return false;
+
+                ctx.viewManager.loadSysuiCacheIfNeeded(batContainer.getContext());
+                boolean inKeyguard = ctx.mountHelper.isInsideKeyguardHeader(batContainer);
+                boolean inQs = !inKeyguard && ctx.mountHelper.isInsideQuickStatusBar(batContainer);
+                boolean isHome = !inKeyguard && !inQs;
+
+                if (inKeyguard && !ctx.viewManager.getConfig().showOnLockscreen) return false;
+                if (inQs && !ctx.viewManager.getConfig().showOnQsHeader) return false;
+                if (isHome && ctx.viewManager.isComposeHomeSlotMounted()) return false;
+
+                String viewTag = inKeyguard ? CapsuleViewManager.KG_VIEW_TAG
+                        : (inQs ? CapsuleViewManager.SHADE_VIEW_TAG : CapsuleViewManager.HOME_VIEW_TAG);
+
+                Object origBatObj = HookBridge.getObjectField(batContainer, "mBattery");
+                if (origBatObj instanceof View && !(origBatObj instanceof CircularStatusView)) {
+                    ctx.mountHelper.enforceHiddenBatteryView((View) origBatObj);
+                }
+                // HyperOS 4 锁屏/状态栏电池容器内的 mStatusIcon 槽位可能残留隐藏原生信号/Wi-Fi 占位导致与网速之间出现空位，强制折叠清理
+                Object statusIconObj = HookBridge.getObjectField(batContainer, "mStatusIcon");
+                if (statusIconObj instanceof ViewGroup) {
+                    ViewGroup siVg = (ViewGroup) statusIconObj;
+                    ctx.mountHelper.purgeNativeChildrenRecursive(siVg);
+                    siVg.requestLayout();
+                }
+                if (inKeyguard && batContainer.getParent() instanceof ViewGroup) {
+                    ViewGroup kgParent = (ViewGroup) batContainer.getParent();
+                    ctx.mountHelper.purgeNativeChildrenRecursive(kgParent);
+                    kgParent.requestLayout();
+                }
+
+                View existing = ViewMountHelper.findExistingCapsuleView(batContainer);
+                if (existing instanceof CircularStatusView) {
+                    CircularStatusView cv = (CircularStatusView) existing;
+                    if (!viewTag.equals(cv.getTag())) {
+                        cv.setTag(viewTag);
+                        cv.tintColor = ctx.viewManager.resolveTintForTag(viewTag);
+                        cv.postInvalidate();
+                    }
+                    if (origBatObj != cv) {
+                        setField(batContainer, "mBattery", cv);
+                    }
+                    setField(batContainer, "mIsHideBattery", Boolean.FALSE);
+                    if (isHome && cv.getVisibility() != View.VISIBLE && !ctx.viewManager.isKeyguardShowing()) {
+                        cv.setVisibility(View.VISIBLE);
+                    }
+                    if (isHome) {
+                        if (sbRoot != null) {
+                            removeStrayCapsulesOutside(sbRoot, batContainer);
+                        }
+                        ctx.viewManager.setPrimaryView(cv);
+                    } else if (inKeyguard) {
+                        ctx.viewManager.enforceSingleKeyguardCapsule(cv);
+                    }
+                    batContainer.requestLayout();
+                    return true;
+                }
+
+                // 仅桌面主状态栏实例允许清理外部残留的桌面主胶囊，绝不误拆锁屏或控制中心胶囊
+                if (isHome) {
+                    if (sbRoot != null) {
+                        removeStrayCapsulesOutside(sbRoot, batContainer);
+                    }
+                    CircularStatusView oldPrimary = ctx.viewManager.getPrimaryView();
+                    if (oldPrimary != null
+                            && CapsuleViewManager.HOME_VIEW_TAG.equals(oldPrimary.getTag())
+                            && !isDescendantOf(oldPrimary, batContainer)
+                            && oldPrimary.getParent() instanceof ViewGroup) {
+                        try { ((ViewGroup) oldPrimary.getParent()).removeView(oldPrimary); } catch (Throwable ignored) {}
+                    }
+                }
+
+                batContainer.setClipChildren(false);
+                batContainer.setClipToPadding(false);
+                ViewParent bp = batContainer.getParent();
+                for (int i = 0; i < 2 && bp instanceof ViewGroup; i++) {
+                    ((ViewGroup) bp).setClipChildren(false);
+                    ((ViewGroup) bp).setClipToPadding(false);
+                    bp = bp.getParent();
+                }
+
+                ctx.viewManager.ensureControlReceiver(batContainer.getContext());
+                CircularStatusView cv = ctx.viewManager.createConfiguredView(
+                        batContainer.getContext(), viewTag);
+                float density = batContainer.getResources().getDisplayMetrics().density;
+                ViewGroup.MarginLayoutParams mlp = new ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                mlp.setMarginStart(Math.round(4f * density));
+                mlp.setMarginEnd(0);
+
+                batContainer.addView(cv, mlp);
+                boolean swapped = setField(batContainer, "mBattery", cv);
+                setField(batContainer, "mIsHideBattery", Boolean.FALSE);
+                batContainer.requestLayout();
+
+                HookBridge.log("CapsuleBar HYPER4-BATTERY-SLOT attached tag=" + viewTag
+                        + " swapped=" + swapped
+                        + " w=" + batContainer.getWidth() + " h=" + batContainer.getHeight());
+                if (isHome) {
+                    ctx.viewManager.setPrimaryView(cv);
+                }
+                ctx.viewManager.registerAndBindView(batContainer.getContext(), cv);
+                return swapped;
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar HYPER4-BATTERY-SLOT err: " + t);
+                return false;
+            }
+        }
+
         private static void ensureHomeCapsuleInsideSystemIconArea(ViewGroup sbView, HookContext ctx) {
             try {
                 if (sbView == null || ctx.viewManager.isComposeHomeSlotMounted()) return;
-                Object areaObj = HookBridge.getObjectField(sbView, "mSystemIconArea");
-                if (!(areaObj instanceof ViewGroup)) return;
-                ViewGroup systemIconArea = (ViewGroup) areaObj;
+                // HyperOS 4 优先直接接管 MiuiStatusBatteryContainer.mBattery 槽位
+                Object batContDirect = HookBridge.getObjectField(sbView, "mStatusBatteryContainer");
+                if (!(batContDirect instanceof ViewGroup)) {
+                    View foundBatCont = ViewMountHelper.findViewByClassName(sbView,
+                            "com.android.systemui.statusbar.views.MiuiStatusBatteryContainer");
+                    if (foundBatCont instanceof ViewGroup) batContDirect = foundBatCont;
+                }
+                if (batContDirect instanceof ViewGroup) {
+                    if (attachIntoStatusBatteryContainer((ViewGroup) batContDirect, sbView, ctx)) {
+                        return;
+                    }
+                }
+                ViewGroup systemIconArea = resolveSystemIconArea(sbView);
+                if (systemIconArea == null) {
+                    HookBridge.log("CapsuleBar MIUI-HOME-DIAG no systemIconArea in " + sbView.getClass().getName());
+                    return;
+                }
 
                 ctx.viewManager.loadSysuiCacheIfNeeded(sbView.getContext());
                 ctx.mountHelper.purgeNativeChildrenRecursive(systemIconArea);
@@ -418,31 +717,59 @@ public final class MiuiFamily extends BaseViewFamily {
                 // 清理任何误挂在 MiuiPhoneStatusBarView 外层（mSystemIconArea 之外）的残留胶囊
                 removeStrayCapsulesOutside(sbView, systemIconArea);
 
+                // HyperOS 4 的 MiuiStatusBatteryContainer.onMeasure/onLayout 仅排版 mBattery/mHomePrivacyContainer/mStatusIcon，
+                // 任何直接加进它的子 View 都会是 0x0 不可见；且其内部 mHomePrivacyContainer 为 GONE 态 LinearLayout，绝不能误挂载进去。
                 ViewGroup target = null;
-                Object iconsObj = HookBridge.getObjectField(sbView, "mStatusBarStatusIcons");
-                if (iconsObj instanceof View && isDescendantOf((View) iconsObj, systemIconArea)
-                        && ctx.mountHelper.isSafeHorizontalLinearLayout((View) iconsObj)) {
-                    target = (ViewGroup) iconsObj;
-                }
-                if (target == null && ctx.mountHelper.isSafeHorizontalLinearLayout(systemIconArea)) {
+                View insertAfterAnchor = null;
+                Object batContObj = HookBridge.getObjectField(sbView, "mStatusBatteryContainer");
+                if (ctx.mountHelper.isSafeHorizontalLinearLayout(systemIconArea)
+                        && !ctx.mountHelper.isPrivacyContainer(systemIconArea)
+                        && systemIconArea.getVisibility() != View.GONE) {
                     target = systemIconArea;
+                    if (batContObj instanceof View && ((View) batContObj).getParent() == systemIconArea) {
+                        insertAfterAnchor = (View) batContObj;
+                    }
+                }
+                if (target == null && batContObj instanceof View) {
+                    ViewParent bp = ((View) batContObj).getParent();
+                    if (bp instanceof ViewGroup && ctx.mountHelper.isSafeHorizontalLinearLayout((View) bp)
+                            && !ctx.mountHelper.isPrivacyContainer((View) bp)
+                            && ((View) bp).getVisibility() != View.GONE) {
+                        target = (ViewGroup) bp;
+                        insertAfterAnchor = (View) batContObj;
+                    }
                 }
                 if (target == null) {
                     LinearLayout safe = ctx.mountHelper.findSafeHorizontalLinearLayout(systemIconArea);
                     if (safe != null) target = safe;
                 }
-                if (target == null && !ctx.mountHelper.isExcludedContainer(systemIconArea)) {
+                if (target == null && !ctx.mountHelper.isExcludedContainer(systemIconArea)
+                        && systemIconArea.getVisibility() != View.GONE) {
                     target = systemIconArea;
                 }
+                if (target == null && systemIconArea.getParent() instanceof ViewGroup) {
+                    ViewGroup sp = (ViewGroup) systemIconArea.getParent();
+                    if (ctx.mountHelper.isSafeHorizontalLinearLayout(sp) && sp.getVisibility() != View.GONE) {
+                        target = sp;
+                        insertAfterAnchor = systemIconArea;
+                    }
+                }
                 if (target == null) return;
+                ViewGroup keepArea = isDescendantOf(target, systemIconArea) ? systemIconArea : target;
+                removeStrayCapsulesOutside(sbView, keepArea);
 
-                boolean isHyper4 = HookBridge.getObjectField(sbView, "mStatusBatteryContainer") != null;
-                View existingInArea = ViewMountHelper.findExistingCapsuleView(systemIconArea);
+                boolean isHyper4 = HookBridge.getObjectField(sbView, "mStatusBatteryContainer") != null
+                        || ViewMountHelper.findViewByClassName(sbView,
+                                "com.android.systemui.statusbar.views.MiuiStatusBatteryContainer") != null;
+                View existingInArea = ViewMountHelper.findExistingCapsuleView(keepArea);
                 if (existingInArea instanceof CircularStatusView) {
                     CircularStatusView existingCv = (CircularStatusView) existingInArea;
                     if (!isHyper4 && existingCv.baseEndMarginDp != 8) {
                         existingCv.baseEndMarginDp = 8;
                         existingCv.syncOffsetXLayout();
+                    }
+                    if (existingCv.getVisibility() != View.VISIBLE && !ctx.viewManager.isKeyguardShowing()) {
+                        existingCv.setVisibility(View.VISIBLE);
                     }
                     ctx.viewManager.setPrimaryView(existingCv);
                     return;
@@ -450,7 +777,7 @@ public final class MiuiFamily extends BaseViewFamily {
 
                 // 若已有 primaryView 挂在外部非 mSystemIconArea 容器，移除它避免双胶囊
                 CircularStatusView oldPrimary = ctx.viewManager.getPrimaryView();
-                if (oldPrimary != null && !isDescendantOf(oldPrimary, systemIconArea)
+                if (oldPrimary != null && !isDescendantOf(oldPrimary, keepArea)
                         && oldPrimary.getParent() instanceof ViewGroup) {
                     try { ((ViewGroup) oldPrimary.getParent()).removeView(oldPrimary); } catch (Throwable ignored) {}
                 }
@@ -477,7 +804,12 @@ public final class MiuiFamily extends BaseViewFamily {
                     llp.gravity = Gravity.CENTER_VERTICAL;
                     llp.setMarginStart((int) (2 * density));
                     llp.setMarginEnd((int) (2 * density));
-                    target.addView(cv, llp);
+                    int anchorIdx = (insertAfterAnchor != null) ? target.indexOfChild(insertAfterAnchor) : -1;
+                    if (anchorIdx >= 0 && anchorIdx < target.getChildCount()) {
+                        target.addView(cv, anchorIdx + 1, llp);
+                    } else {
+                        target.addView(cv, llp);
+                    }
                     cv.syncOffsetXLayout();
                 } else if (target instanceof FrameLayout) {
                     FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
@@ -487,6 +819,25 @@ public final class MiuiFamily extends BaseViewFamily {
                     flp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
                     if (!isHyper4) flp.setMarginEnd((int) (14 * density));
                     target.addView(cv, flp);
+                } else if (target instanceof RelativeLayout) {
+                    RelativeLayout.LayoutParams rlp = new RelativeLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    rlp.addRule(RelativeLayout.ALIGN_PARENT_END);
+                    rlp.addRule(RelativeLayout.CENTER_VERTICAL);
+                    rlp.setMarginEnd((int) ((isHyper4 ? 6 : 14) * density));
+                    target.addView(cv, rlp);
+                } else if (target.getClass().getName().contains("ConstraintLayout")) {
+                    ViewGroup.LayoutParams clp = buildConstraintEndLayoutParams(target, density, isHyper4 ? 6 : 14);
+                    if (clp != null) {
+                        target.addView(cv, clp);
+                    } else {
+                        target.addView(cv, new ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                        ));
+                    }
                 } else {
                     target.addView(cv, new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -494,6 +845,9 @@ public final class MiuiFamily extends BaseViewFamily {
                     ));
                 }
 
+                HookBridge.log("CapsuleBar MIUI-HOME attached target=" + target.getClass().getName()
+                        + " area=" + systemIconArea.getClass().getName()
+                        + " isHyper4=" + isHyper4 + " vis=" + target.getVisibility());
                 ctx.viewManager.setPrimaryView(cv);
                 ctx.viewManager.registerAndBindView(target.getContext(), cv);
             } catch (Throwable t) {
