@@ -9,11 +9,13 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.database.ContentObserver;
 import android.provider.Settings;
 import android.telephony.CellSignalStrength;
 import android.telephony.ServiceState;
@@ -29,8 +31,11 @@ import com.circular.evox.HookBridge;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 跨厂商公共层：系统实时状态快照与监听（电量、省电模式、Wi-Fi、移动数据、VPN、双卡信号与 4G/5G 制式）。
@@ -59,6 +64,21 @@ public final class CapsuleState {
     private volatile String snapSim1NetGen = "4G";
     private volatile String snapSim2NetGen = "4G";
     private volatile int snapDataSlot = -1;
+    private volatile boolean snapBtOn = false;
+    private volatile boolean snapBtConnected = false;
+    private volatile boolean snapNfcOn = false;
+    private volatile int snapRingerMode = android.media.AudioManager.RINGER_MODE_NORMAL;
+    private volatile float snapPowerWatts = 0f;
+    private volatile boolean dualCellBattery = false;
+    private volatile boolean snapAlarmOn = false;
+    private volatile boolean snapLocationOn = false;
+    private volatile boolean snapDndOn = false;
+    private volatile boolean snapHotspotOn = false;
+    private volatile float snapBatteryTempC = 0f;
+    private volatile boolean snapAirplaneOn = false;
+    private volatile long snapRxBps = 0L;
+    private volatile long snapTxBps = 0L;
+    private volatile int lastVoltageMv = 0;
 
     public void attachViewManager(CapsuleViewManager vm) {
         this.viewManager = vm;
@@ -84,6 +104,19 @@ public final class CapsuleState {
         if (!snapSim1NetGen.equals(v.sim1NetGen)) { v.sim1NetGen = snapSim1NetGen; changed = true; }
         if (!snapSim2NetGen.equals(v.sim2NetGen)) { v.sim2NetGen = snapSim2NetGen; changed = true; }
         if (v.dataSlot != snapDataSlot) { v.dataSlot = snapDataSlot; changed = true; }
+        if (v.btOn != snapBtOn) { v.btOn = snapBtOn; changed = true; }
+        if (v.btConnected != snapBtConnected) { v.btConnected = snapBtConnected; changed = true; }
+        if (v.nfcOn != snapNfcOn) { v.nfcOn = snapNfcOn; changed = true; }
+        if (v.ringerMode != snapRingerMode) { v.ringerMode = snapRingerMode; changed = true; }
+        if (Math.abs(v.powerWatts - snapPowerWatts) > 0.05f) { v.powerWatts = snapPowerWatts; changed = true; }
+        if (v.alarmOn != snapAlarmOn) { v.alarmOn = snapAlarmOn; changed = true; }
+        if (v.locationOn != snapLocationOn) { v.locationOn = snapLocationOn; changed = true; }
+        if (v.dndOn != snapDndOn) { v.dndOn = snapDndOn; changed = true; }
+        if (v.hotspotOn != snapHotspotOn) { v.hotspotOn = snapHotspotOn; changed = true; }
+        if (Math.abs(v.batteryTempC - snapBatteryTempC) > 0.1f) { v.batteryTempC = snapBatteryTempC; changed = true; }
+        if (v.airplaneOn != snapAirplaneOn) { v.airplaneOn = snapAirplaneOn; changed = true; }
+        if (v.rxBps != snapRxBps) { v.rxBps = snapRxBps; changed = true; }
+        if (v.txBps != snapTxBps) { v.txBps = snapTxBps; changed = true; }
         if (changed) {
             v.postInvalidate();
         }
@@ -122,6 +155,104 @@ public final class CapsuleState {
         return 0;
     }
 
+    /**
+     * 精确判定是否正在真实充电：
+     * - 仅 BATTERY_STATUS_CHARGING 且已接通电源（EXTRA_PLUGGED != 0）才视为充电中；
+     * - 达到 80%/85% 充电上限停充（系统报 FULL / NOT_CHARGING 或内核 BatteryManager 实时状态不再为 CHARGING）时返回 false，
+     *   与 Scene 等底层检测保持一致。
+     */
+    private static boolean isSystemPowerSaveOn(Context ctx, PowerManager pm) {
+        boolean aosp = false;
+        try {
+            if (pm != null) aosp = pm.isPowerSaveMode();
+        } catch (Throwable ignored) {}
+        if (aosp) return true;
+        try {
+            if (ctx != null && Settings.System.getInt(ctx.getContentResolver(), "POWER_SAVE_MODE_OPEN", 0) == 1) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+
+    public void setDualCellBattery(boolean enabled) {
+        if (this.dualCellBattery == enabled) return;
+        this.dualCellBattery = enabled;
+        if (snapPowerWatts > 0.05f) {
+            snapPowerWatts = enabled ? (snapPowerWatts * 2f) : (snapPowerWatts * 0.5f);
+            syncSnapshotToAllActiveViews();
+        }
+    }
+
+    private float readBatteryPowerWatts(Context ctx, Intent batteryIntent) {
+        if (ctx == null || batteryIntent == null) return 0f;
+        try {
+            int voltageMv = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
+            if (voltageMv <= 0) return 0f;
+            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            if (bm == null) return 0f;
+            int rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (rawCurrent == Integer.MIN_VALUE || rawCurrent == 0) return 0f;
+            float absCurrent = Math.abs((float) rawCurrent);
+            // Normalize uA vs mA (Android spec is uA, some OEM HALs report mA)
+            float currentMa = (absCurrent > 20000f) ? (absCurrent / 1000f) : absCurrent;
+            float watts = (currentMa * voltageMv) / 1_000_000f;
+            if (dualCellBattery) watts *= 2f;
+            return (watts > 0.05f && watts < 360f) ? watts : 0f;
+        } catch (Throwable ignored) {
+            return 0f;
+        }
+    }
+
+
+    private float readLivePowerWatts(Context ctx) {
+        if (ctx == null || lastVoltageMv <= 0) return snapPowerWatts;
+        try {
+            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            if (bm == null) return snapPowerWatts;
+            int rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (rawCurrent == Integer.MIN_VALUE || rawCurrent == 0) return snapPowerWatts;
+            float absCurrent = Math.abs((float) rawCurrent);
+            // Android API 21+ spec is uA; some legacy kernels return mA (< 15000 when charging/heavy load)
+            float currentMa = (absCurrent > 15000f) ? (absCurrent / 1000f) : absCurrent;
+            float watts = (currentMa * lastVoltageMv) / 1_000_000f;
+            if (dualCellBattery) watts *= 2f;
+            return (watts > 0.05f && watts < 360f) ? watts : snapPowerWatts;
+        } catch (Throwable ignored) {
+            return snapPowerWatts;
+        }
+    }
+
+    private static boolean resolveIsCharging(Context ctx, Intent intent) {
+        if (intent == null) return false;
+        int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        // 仅 BATTERY_STATUS_CHARGING 且已插电时视为充电中：
+        // - 80%/85% 充电上限停充时系统报 FULL / NOT_CHARGING / DISCHARGING，自然返回 false；
+        // - 不再二次校验 BatteryManager HAL 属性，避免各厂商 HAL 返回值滞后/非标导致全机型充电强调色丢失。
+        return status == BatteryManager.BATTERY_STATUS_CHARGING && plugged != 0;
+    }
+
+    /**
+     * 校验是否为真正连接外部 AP 的 Wi-Fi 客户端网络，过滤移动热点（SoftAP）/ Wi-Fi P2P / 未关联 AP 的本地接口。
+     */
+    @SuppressLint("MissingPermission")
+    private static boolean isRealWifiClientNetwork(NetworkCapabilities caps, WifiManager wm) {
+        if (caps == null) return false;
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false;
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false;
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return false;
+        // Android 12+ 的默认 NetworkCallback 会脱敏 WifiInfo（networkId=-1, rssi=-127），
+        // 绝不能据此拒绝真实已连 Wi-Fi；仅在 Wi-Fi 开关已关闭（纯热点 SoftAP 模式）时过滤
+        if (wm != null) {
+            try {
+                if (!wm.isWifiEnabled()) return false;
+            } catch (Throwable ignored) {}
+        }
+        return true;
+    }
+
     @SuppressLint("MissingPermission")
     private void bindSystemDataOnce(Context context) {
         try {
@@ -131,49 +262,134 @@ public final class CapsuleState {
                 public void onReceive(Context ctx, Intent intent) {
                     int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                     int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                    int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
                     if (level >= 0 && scale > 0) {
                         snapBattery = (level * 100) / scale;
                     }
-                    snapCharging = (status == BatteryManager.BATTERY_STATUS_CHARGING
-                            || status == BatteryManager.BATTERY_STATUS_FULL);
+                    snapCharging = resolveIsCharging(ctx, intent);
+                    lastVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, lastVoltageMv);
+                    snapPowerWatts = readBatteryPowerWatts(ctx, intent);
+                    int rawTemp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+                    if (rawTemp > 0) snapBatteryTempC = rawTemp / 10f;
                     syncSnapshotToAllActiveViews();
                 }
             }, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (stickyBat != null) {
                 int level = stickyBat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                 int scale = stickyBat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                int status = stickyBat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
                 if (level >= 0 && scale > 0) snapBattery = (level * 100) / scale;
-                snapCharging = (status == BatteryManager.BATTERY_STATUS_CHARGING
-                        || status == BatteryManager.BATTERY_STATUS_FULL);
+                snapCharging = resolveIsCharging(context, stickyBat);
+                lastVoltageMv = stickyBat.getIntExtra(BatteryManager.EXTRA_VOLTAGE, lastVoltageMv);
+                snapPowerWatts = readBatteryPowerWatts(context, stickyBat);
+                int rawTemp = stickyBat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+                if (rawTemp > 0) snapBatteryTempC = rawTemp / 10f;
                 syncSnapshotToAllActiveViews();
             }
 
-            // 1.5 省电模式监听
+            // 1.5 省电模式监听（同时兼容 AOSP PowerManager 与小米 MIUI/HyperOS POWER_SAVE_MODE_OPEN）
             final PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                snapPowerSave = pm.isPowerSaveMode();
-                syncSnapshotToAllActiveViews();
-                context.registerReceiver(new BroadcastReceiver() {
+            final Runnable refreshPowerSave = () -> {
+                boolean ps = isSystemPowerSaveOn(context, pm);
+                if (snapPowerSave != ps) {
+                    snapPowerSave = ps;
+                    syncSnapshotToAllActiveViews();
+                }
+            };
+            snapPowerSave = isSystemPowerSaveOn(context, pm);
+            syncSnapshotToAllActiveViews();
+            try {
+                BroadcastReceiver psReceiver = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context ctx, Intent intent) {
-                        snapPowerSave = pm.isPowerSaveMode();
-                        syncSnapshotToAllActiveViews();
+                        refreshPowerSave.run();
                     }
-                }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+                };
+                IntentFilter psFilter = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+                psFilter.addAction("miui.intent.action.POWER_SAVE_MODE_CHANGED");
+                // Android 14+ 对非系统受保护广播（如非小米 ROM 上的 miui.intent.action.*）强制要求 RECEIVER_EXPORTED，
+                // 否则会抛 SecurityException 导致后续 Wi-Fi/蜂窝/VPN/信号监听全部中断
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(psReceiver, psFilter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(psReceiver, psFilter);
+                }
+            } catch (Throwable ignored) {
+                try {
+                    context.registerReceiver(new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context ctx, Intent intent) {
+                            refreshPowerSave.run();
+                        }
+                    }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+                } catch (Throwable ignored2) {}
             }
+            try {
+                context.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor("POWER_SAVE_MODE_OPEN"),
+                        false,
+                        new ContentObserver(mainHandler) {
+                            @Override
+                            public void onChange(boolean selfChange) {
+                                refreshPowerSave.run();
+                            }
+                        });
+            } catch (Throwable ignored) {}
 
-            // 2. 独立监听 Wi-Fi 与移动数据
+            // 2. 独立监听 Wi-Fi 与移动数据（排除热点 SoftAP / P2P / 本地无互联网 Wi-Fi 接口）
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
-            final boolean[] wifiUp = {false};
+            final Set<Network> activeWifiNets = Collections.synchronizedSet(new HashSet<>());
             final int[] wifiLvl = {4};
             final boolean[] cellUp = {false};
 
             final Runnable applyNetIcon = () -> {
-                boolean onWifi = wifiUp[0];
-                boolean onCell = !onWifi && cellUp[0];
+                boolean wifiEnabled = true;
+                if (wm != null) {
+                    try { wifiEnabled = wm.isWifiEnabled(); } catch (Throwable ignored) {}
+                }
+                boolean onWifi = wifiEnabled && !activeWifiNets.isEmpty();
+                boolean onCell = cellUp[0];
+                boolean decidedByDefault = false;
+                if (cm != null) {
+                    try {
+                        Network defNet = cm.getActiveNetwork();
+                        NetworkCapabilities defCaps = defNet != null ? cm.getNetworkCapabilities(defNet) : null;
+                        if (defCaps != null) {
+                            boolean defVpn = defCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                            boolean defWifi = defCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                            boolean defCell = defCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                            if (!defVpn) {
+                                if (defWifi && wifiEnabled) {
+                                    onWifi = true;
+                                    onCell = false;
+                                    decidedByDefault = true;
+                                    int rssi = defCaps.getSignalStrength();
+                                    if ((rssi == SignalStrength.INVALID || rssi <= -127) && wm != null) {
+                                        try {
+                                            WifiInfo wi = wm.getConnectionInfo();
+                                            if (wi != null && wi.getRssi() > -127 && wi.getRssi() < 0) {
+                                                rssi = wi.getRssi();
+                                            }
+                                        } catch (Throwable ignored) {}
+                                    }
+                                    if (rssi != SignalStrength.INVALID && rssi > -127 && wm != null) {
+                                        wifiLvl[0] = wm.calculateSignalLevel(rssi);
+                                    } else if (wifiLvl[0] <= 0) {
+                                        wifiLvl[0] = 4;
+                                    }
+                                } else if (defCell && !defWifi) {
+                                    // 明确处于蜂窝数据路由时，同步置 onCell=true，避免 cellReq 回调漏触发导致误显示 Wi-Fi 未连接
+                                    onWifi = false;
+                                    onCell = true;
+                                    cellUp[0] = true;
+                                    decidedByDefault = true;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                if (!decidedByDefault) {
+                    onCell = !onWifi && cellUp[0];
+                }
                 int lvl = onWifi ? Math.max(1, wifiLvl[0]) : 0;
                 snapWifiConn = onWifi;
                 snapCellActive = onCell;
@@ -182,29 +398,70 @@ public final class CapsuleState {
             };
 
             NetworkRequest wifiReq = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build();
             cm.registerNetworkCallback(wifiReq, new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(Network network) {
-                    wifiUp[0] = true;
+                    NetworkCapabilities caps = cm != null ? cm.getNetworkCapabilities(network) : null;
+                    if (isRealWifiClientNetwork(caps, wm)) {
+                        activeWifiNets.add(network);
+                    } else {
+                        activeWifiNets.remove(network);
+                    }
                     applyNetIcon.run();
+                    // ColorOS 15/17 从数据切回已保存 Wi-Fi 时默认路由可能滞后数百毫秒，补两次延迟复核避免信标卡死
+                    mainHandler.postDelayed(applyNetIcon, 400);
+                    mainHandler.postDelayed(applyNetIcon, 1000);
                 }
 
                 @Override
                 public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    wifiUp[0] = true;
-                    int rssi = caps.getSignalStrength();
-                    wifiLvl[0] = (rssi != SignalStrength.INVALID && wm != null) ? wm.calculateSignalLevel(rssi) : 4;
+                    if (isRealWifiClientNetwork(caps, wm)) {
+                        activeWifiNets.add(network);
+                        int rssi = caps.getSignalStrength();
+                        if ((rssi == SignalStrength.INVALID || rssi <= -127) && wm != null) {
+                            try {
+                                WifiInfo wi = wm.getConnectionInfo();
+                                if (wi != null && wi.getRssi() > -127 && wi.getRssi() < 0) {
+                                    rssi = wi.getRssi();
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                        wifiLvl[0] = (rssi != SignalStrength.INVALID && rssi > -127 && wm != null)
+                                ? wm.calculateSignalLevel(rssi) : 4;
+                    } else {
+                        activeWifiNets.remove(network);
+                    }
                     applyNetIcon.run();
                 }
 
                 @Override
                 public void onLost(Network network) {
-                    wifiUp[0] = false;
-                    wifiLvl[0] = 0;
+                    activeWifiNets.remove(network);
+                    if (activeWifiNets.isEmpty()) wifiLvl[0] = 0;
                     applyNetIcon.run();
                 }
             });
+
+            try {
+                context.registerReceiver(new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        int state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN);
+                        if (state == WifiManager.WIFI_STATE_DISABLED || state == WifiManager.WIFI_STATE_DISABLING) {
+                            activeWifiNets.clear();
+                            wifiLvl[0] = 0;
+                            applyNetIcon.run();
+                        } else if (state == WifiManager.WIFI_STATE_ENABLED) {
+                            mainHandler.postDelayed(applyNetIcon, 300);
+                            mainHandler.postDelayed(applyNetIcon, 900);
+                        }
+                    }
+                }, new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION));
+            } catch (Throwable ignored) {}
 
             NetworkRequest cellReq = new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
@@ -223,6 +480,168 @@ public final class CapsuleState {
                     applyNetIcon.run();
                 }
             });
+
+            try {
+                cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(Network network) {
+                        snapDataSlot = resolveGlobalDataSlot();
+                        applyNetIcon.run();
+                    }
+
+                    @Override
+                    public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                        applyNetIcon.run();
+                    }
+
+                    @Override
+                    public void onLost(Network network) {
+                        mainHandler.postDelayed(applyNetIcon, 150);
+                    }
+                });
+            } catch (Throwable ignored) {}
+            applyNetIcon.run();
+
+            // 2.5 蓝牙、NFC 与响铃模式监听（供自定义胶囊/圆环显示项使用）
+            final Runnable refreshBt = () -> {
+                try {
+                    android.bluetooth.BluetoothManager bm = (android.bluetooth.BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+                    android.bluetooth.BluetoothAdapter ba = (bm != null) ? bm.getAdapter() : android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                    boolean on = ba != null && ba.isEnabled();
+                    boolean conn = false;
+                    if (on) {
+                        try {
+                            int state = ba.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP);
+                            int hs = ba.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET);
+                            conn = (state == android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+                                    || (hs == android.bluetooth.BluetoothProfile.STATE_CONNECTED);
+                        } catch (Throwable ignored) {}
+                    }
+                    snapBtOn = on;
+                    snapBtConnected = conn;
+                } catch (Throwable ignored) {}
+                syncSnapshotToAllActiveViews();
+            };
+            refreshBt.run();
+            try {
+                IntentFilter btFilter = new IntentFilter();
+                btFilter.addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED);
+                btFilter.addAction(android.bluetooth.BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
+                BroadcastReceiver btRx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        refreshBt.run();
+                    }
+                };
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(btRx, btFilter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(btRx, btFilter);
+                }
+            } catch (Throwable ignored) {}
+
+            final Runnable refreshNfc = () -> {
+                try {
+                    android.nfc.NfcAdapter nfc = android.nfc.NfcAdapter.getDefaultAdapter(context);
+                    snapNfcOn = (nfc != null && nfc.isEnabled());
+                } catch (Throwable ignored) {
+                    snapNfcOn = false;
+                }
+                syncSnapshotToAllActiveViews();
+            };
+            refreshNfc.run();
+            try {
+                IntentFilter nfcFilter = new IntentFilter(android.nfc.NfcAdapter.ACTION_ADAPTER_STATE_CHANGED);
+                BroadcastReceiver nfcRx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        refreshNfc.run();
+                    }
+                };
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(nfcRx, nfcFilter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(nfcRx, nfcFilter);
+                }
+            } catch (Throwable ignored) {}
+
+            final android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            final Runnable refreshRinger = () -> {
+                try {
+                    if (am != null) snapRingerMode = am.getRingerMode();
+                } catch (Throwable ignored) {}
+                syncSnapshotToAllActiveViews();
+            };
+            refreshRinger.run();
+
+            final Runnable refreshExtraStatus = () -> {
+                try {
+                    android.app.AlarmManager alm = (android.app.AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                    snapAlarmOn = (alm != null && alm.getNextAlarmClock() != null);
+                } catch (Throwable ignored) { snapAlarmOn = false; }
+                try {
+                    android.location.LocationManager lm = (android.location.LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+                    snapLocationOn = (lm != null && lm.isLocationEnabled());
+                } catch (Throwable ignored) { snapLocationOn = false; }
+                try {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                    int f = nm != null ? nm.getCurrentInterruptionFilter() : android.app.NotificationManager.INTERRUPTION_FILTER_ALL;
+                    snapDndOn = (f != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                            && f != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN);
+                } catch (Throwable ignored) { snapDndOn = false; }
+                try {
+                    snapAirplaneOn = Settings.Global.getInt(context.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+                } catch (Throwable ignored) { snapAirplaneOn = false; }
+                try {
+                    boolean ap = false;
+                    if (wm != null) {
+                        try {
+                            Object r = wm.getClass().getMethod("isWifiApEnabled").invoke(wm);
+                            if (r instanceof Boolean) ap = (Boolean) r;
+                        } catch (Throwable ignored) {
+                            Object r = wm.getClass().getMethod("getWifiApState").invoke(wm);
+                            if (r instanceof Integer) ap = ((Integer) r == 13);
+                        }
+                    }
+                    snapHotspotOn = ap;
+                } catch (Throwable ignored) { snapHotspotOn = false; }
+                syncSnapshotToAllActiveViews();
+            };
+            refreshExtraStatus.run();
+            try {
+                IntentFilter extraFilter = new IntentFilter();
+                extraFilter.addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED);
+                extraFilter.addAction(android.location.LocationManager.PROVIDERS_CHANGED_ACTION);
+                extraFilter.addAction(android.location.LocationManager.MODE_CHANGED_ACTION);
+                extraFilter.addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+                extraFilter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+                extraFilter.addAction("android.net.wifi.WIFI_AP_STATE_CHANGED");
+                BroadcastReceiver extraRx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        refreshExtraStatus.run();
+                    }
+                };
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(extraRx, extraFilter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(extraRx, extraFilter);
+                }
+            } catch (Throwable ignored) {}
+            try {
+                IntentFilter rFilter = new IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION);
+                BroadcastReceiver rRx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, Intent intent) {
+                        refreshRinger.run();
+                    }
+                };
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(rRx, rFilter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(rRx, rFilter);
+                }
+            } catch (Throwable ignored) {}
 
             // 3. 隧道网络状态探测
             final boolean[] mUp = {false}, mWifi = {false}, mCell = {false};
@@ -318,6 +737,43 @@ public final class CapsuleState {
                 }
             };
             mainHandler.postDelayed(pollLegacy, 1500);
+
+            // 3.5 实时网速与功耗采样（每 1.5s 更新，供「上下行网速」与「功耗 / 充电功率」实时刷新）
+            final long[] prevRx = {android.net.TrafficStats.getTotalRxBytes()};
+            final long[] prevTx = {android.net.TrafficStats.getTotalTxBytes()};
+            final long[] prevTimeMs = {android.os.SystemClock.elapsedRealtime()};
+            final Runnable pollTelemetry = new Runnable() {
+                @Override
+                public void run() {
+                    long nowMs = android.os.SystemClock.elapsedRealtime();
+                    long dtMs = Math.max(1L, nowMs - prevTimeMs[0]);
+                    long curRx = android.net.TrafficStats.getTotalRxBytes();
+                    long curTx = android.net.TrafficStats.getTotalTxBytes();
+                    boolean changed = false;
+                    if (curRx >= 0 && prevRx[0] >= 0 && curRx >= prevRx[0]) {
+                        long rxBps = ((curRx - prevRx[0]) * 1000L) / dtMs;
+                        if (rxBps != snapRxBps) { snapRxBps = rxBps; changed = true; }
+                    }
+                    if (curTx >= 0 && prevTx[0] >= 0 && curTx >= prevTx[0]) {
+                        long txBps = ((curTx - prevTx[0]) * 1000L) / dtMs;
+                        if (txBps != snapTxBps) { snapTxBps = txBps; changed = true; }
+                    }
+                    prevRx[0] = curRx;
+                    prevTx[0] = curTx;
+                    prevTimeMs[0] = nowMs;
+
+                    float liveW = readLivePowerWatts(context);
+                    if (Math.abs(liveW - snapPowerWatts) > 0.05f) {
+                        snapPowerWatts = liveW;
+                        changed = true;
+                    }
+                    if (changed) {
+                        syncSnapshotToAllActiveViews();
+                    }
+                    mainHandler.postDelayed(this, 1500);
+                }
+            };
+            mainHandler.postDelayed(pollTelemetry, 1500);
 
             // 4. 动态 SIM 卡与实时信号/制式追踪（全局单实例）
             SubscriptionManager sm = (SubscriptionManager) context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
@@ -547,6 +1003,7 @@ public final class CapsuleState {
         }
 
         private String resolveNetGen(int nt, int ov, boolean nr) {
+            if (ov == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED) return "5GA";
             if (nr) return "5G";
             if (nt == TelephonyManager.NETWORK_TYPE_LTE
                     || nt == TelephonyManager.NETWORK_TYPE_IWLAN

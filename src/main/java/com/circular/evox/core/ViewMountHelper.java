@@ -17,6 +17,7 @@ import com.circular.evox.family.HookDescriptor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Locale;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -29,12 +30,26 @@ public final class ViewMountHelper {
     private static final int KIND_BATTERY = 2;
     private static final int KIND_SLOT = 3;
     private static final int KIND_COMPOSE = 4;
+    private static final int KIND_EXCLUDED = 5;
+
+    private static final int AREA_FLAG_QS = 1;
+    private static final int AREA_FLAG_KG = 2;
+
+    /** 反射负缓存哨兵（ConcurrentHashMap 不允许 null 值） */
+    private static final Object REFLECT_MISS = new Object();
 
     private final CapsuleViewManager viewManager;
     private volatile HookDescriptor descriptor;
     private final ConcurrentHashMap<Integer, String> resNameCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Integer, Boolean> batteryIdCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Class<?>, Integer> viewClassKindCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Integer> classAreaFlagsCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, Integer> resIdAreaFlagsCache = new ConcurrentHashMap<>();
+    private final WeakHashMap<View, Integer> viewAreaCache = new WeakHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Object> notifGetterCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Object> notifFieldCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Object> slotGetterCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Object> slotFieldCache = new ConcurrentHashMap<>();
 
     public ViewMountHelper(CapsuleViewManager viewManager, HookDescriptor descriptor) {
         this.viewManager = viewManager;
@@ -100,7 +115,9 @@ public final class ViewMountHelper {
                         break;
                     }
                 }
-                if (!excluded) {
+                if (excluded) {
+                    kind = KIND_EXCLUDED;
+                } else {
                     for (String kw : desc.batteryClassKeywords) {
                         if (lower.contains(kw)) {
                             kind = KIND_BATTERY;
@@ -157,6 +174,9 @@ public final class ViewMountHelper {
         if (kind == KIND_SLOT) {
             return isHiddenSlotIcon(v) ? 2 : 0;
         }
+        if (kind == KIND_EXCLUDED) {
+            return 0;
+        }
         // KIND_COMPOSE
         return isBatteryRelatedView(v) ? 1 : 0;
     }
@@ -165,50 +185,94 @@ public final class ViewMountHelper {
         return descriptor;
     }
 
-    public boolean isInsideQuickStatusBar(View v) {
-        View p = v;
+    private int getClassAreaFlags(Class<?> cls) {
+        Integer cached = classAreaFlagsCache.get(cls);
+        if (cached != null) return cached;
+        int flags = 0;
+        String cn = cls.getName();
         HookDescriptor desc = descriptor;
-        while (p != null) {
-            int id = p.getId();
-            if (id != View.NO_ID && id > 0) {
-                String name = getResEntryNameCached(p, id);
-                if (!name.isEmpty()) {
-                    for (String kw : desc.qsHeaderIdKeywords) {
-                        if (name.contains(kw)) return true;
-                    }
+        for (String kw : desc.qsHeaderClassKeywords) {
+            if (cn.contains(kw)) {
+                flags |= AREA_FLAG_QS;
+                break;
+            }
+        }
+        for (String kw : desc.keyguardClassKeywords) {
+            if (cn.contains(kw)) {
+                flags |= AREA_FLAG_KG;
+                break;
+            }
+        }
+        classAreaFlagsCache.put(cls, flags);
+        return flags;
+    }
+
+    private int getResIdAreaFlags(View v, int id) {
+        if (id == View.NO_ID || id <= 0) return 0;
+        Integer cached = resIdAreaFlagsCache.get(id);
+        if (cached != null) return cached;
+        int flags = 0;
+        String name = getResEntryNameCached(v, id);
+        if (!name.isEmpty()) {
+            HookDescriptor desc = descriptor;
+            for (String kw : desc.qsHeaderIdKeywords) {
+                if (name.contains(kw)) {
+                    flags |= AREA_FLAG_QS;
+                    break;
                 }
             }
-            String cn = p.getClass().getName();
-            for (String kw : desc.qsHeaderClassKeywords) {
-                if (cn.contains(kw)) return true;
+            for (String kw : desc.keyguardIdKeywords) {
+                if (name.contains(kw)) {
+                    flags |= AREA_FLAG_KG;
+                    break;
+                }
             }
-            if (p.getParent() instanceof View) p = (View) p.getParent();
+        }
+        resIdAreaFlagsCache.put(id, flags);
+        return flags;
+    }
+
+    /**
+     * 单趟解析 View 所属的结构区域掩码（AREA_FLAG_QS / AREA_FLAG_KG）：
+     * - 仅缓存结构区域，不缓存配置开关，实时修改 showOnQsHeader / showOnLockscreen 立即生效。
+     * - 对已挂载到 Window 的 View 走 WeakHashMap O(1) 缓存，彻底消除 measure/layout 热路径爬祖先树与 String.indexOf。
+     */
+    private int resolveViewAreaFlags(View v) {
+        if (v == null) return 0;
+        boolean attached = v.isAttachedToWindow();
+        if (attached) {
+            synchronized (viewAreaCache) {
+                Integer cached = viewAreaCache.get(v);
+                if (cached != null) return cached;
+            }
+        }
+        int flags = 0;
+        View p = v;
+        while (p != null) {
+            flags |= getClassAreaFlags(p.getClass());
+            int id = p.getId();
+            if (id != View.NO_ID && id > 0) {
+                flags |= getResIdAreaFlags(p, id);
+            }
+            if (flags == (AREA_FLAG_QS | AREA_FLAG_KG)) break;
+            ViewParent parent = p.getParent();
+            if (parent instanceof View) p = (View) parent;
             else break;
         }
-        return false;
+        if (attached) {
+            synchronized (viewAreaCache) {
+                viewAreaCache.put(v, flags);
+            }
+        }
+        return flags;
+    }
+
+    public boolean isInsideQuickStatusBar(View v) {
+        return (resolveViewAreaFlags(v) & AREA_FLAG_QS) != 0;
     }
 
     public boolean isInsideKeyguardHeader(View v) {
-        View p = v;
-        HookDescriptor desc = descriptor;
-        while (p != null) {
-            String cn = p.getClass().getName();
-            for (String kw : desc.keyguardClassKeywords) {
-                if (cn.contains(kw)) return true;
-            }
-            int id = p.getId();
-            if (id != View.NO_ID && id > 0) {
-                String name = getResEntryNameCached(p, id);
-                if (!name.isEmpty()) {
-                    for (String kw : desc.keyguardIdKeywords) {
-                        if (name.contains(kw)) return true;
-                    }
-                }
-            }
-            if (p.getParent() instanceof View) p = (View) p.getParent();
-            else break;
-        }
-        return false;
+        return (resolveViewAreaFlags(v) & AREA_FLAG_KG) != 0;
     }
 
     /**
@@ -222,10 +286,11 @@ public final class ViewMountHelper {
             viewManager.loadSysuiCacheIfNeeded(v.getContext());
         }
         GestureConfig cfg = viewManager.getConfig();
-        if (isInsideQuickStatusBar(v)) {
+        int flags = resolveViewAreaFlags(v);
+        if ((flags & AREA_FLAG_QS) != 0) {
             return !cfg.showOnQsHeader;
         }
-        if (isInsideKeyguardHeader(v)) {
+        if ((flags & AREA_FLAG_KG) != 0) {
             return !cfg.showOnLockscreen;
         }
         return false;
@@ -235,48 +300,39 @@ public final class ViewMountHelper {
         if (!(obj instanceof View)) return false;
         View v = (View) obj;
         if (CapsuleViewManager.isOurCapsuleView(v)) return false;
-        if (isExemptArea(v)) return false;
-
-        String cls = v.getClass().getName();
-        HookDescriptor desc = descriptor;
-        if (desc.signalWifiClasses.contains(cls)) return true;
-        for (String kw : desc.signalClassKeywords) {
-            if (cls.contains(kw)) return true;
-        }
-        return false;
+        if (classifyViewClass(v.getClass()) != KIND_SIGNAL) return false;
+        return !isExemptArea(v);
     }
 
     public boolean isBatteryRelatedView(View v) {
         if (v == null || CapsuleViewManager.isOurCapsuleView(v) || viewManager.isComposeHostView(v)) return false;
-        if (isExemptArea(v)) return false;
-        if (CapsuleViewManager.HIDDEN_BATTERY_TAG.equals(v.getTag())) return true;
-
-        HookDescriptor desc = descriptor;
-        String rawCls = v.getClass().getName();
-        if (desc.batteryClasses.contains(rawCls)) return true;
-
-        String cls = rawCls.toLowerCase(Locale.US);
-        for (String ex : desc.batteryClassExclusions) {
-            if (cls.contains(ex)) return false;
+        Object tag = v.getTag();
+        if (tag == CapsuleViewManager.HIDDEN_BATTERY_TAG || CapsuleViewManager.HIDDEN_BATTERY_TAG.equals(tag)) {
+            return !isExemptArea(v);
         }
-        for (String kw : desc.batteryClassKeywords) {
-            if (cls.contains(kw)) return true;
+        int kind = classifyViewClass(v.getClass());
+        if (kind == KIND_EXCLUDED) {
+            return false;
         }
-
-        int id = v.getId();
-        if (id != View.NO_ID && id > 0 && isBatteryIdCached(v, id)) {
-            return true;
+        if (kind == KIND_BATTERY) {
+            return !isExemptArea(v);
         }
-
-        // 锁屏/AOSP16 中 ComposeView 电池（含 KeyguardStatusBarView 内的无 ID ComposeView）
-        if (cls.contains("composeview")) {
-            if (isInsideKeyguardHeader(v) && viewManager.getConfig().showOnLockscreen) return true;
-        }
-        if (cls.contains("composeview") && v.getParent() instanceof View) {
-            View p = (View) v.getParent();
-            int pid = p.getId();
-            if (pid != View.NO_ID && pid > 0 && isBatteryIdCached(p, pid)) {
-                return true;
+        if (kind == KIND_NONE || kind == KIND_COMPOSE) {
+            int id = v.getId();
+            if (id != View.NO_ID && id > 0 && isBatteryIdCached(v, id)) {
+                return !isExemptArea(v);
+            }
+            if (kind == KIND_COMPOSE) {
+                if (isExemptArea(v)) return false;
+                // 锁屏/AOSP16 中 ComposeView 电池（含 KeyguardStatusBarView 内的无 ID ComposeView）
+                if (isInsideKeyguardHeader(v) && viewManager.getConfig().showOnLockscreen) return true;
+                if (v.getParent() instanceof View) {
+                    View p = (View) v.getParent();
+                    int pid = p.getId();
+                    if (pid != View.NO_ID && pid > 0 && isBatteryIdCached(p, pid)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -284,26 +340,67 @@ public final class ViewMountHelper {
 
     public boolean isSlotIconClass(View v) {
         if (v == null) return false;
-        String cn = v.getClass().getName();
-        HookDescriptor desc = descriptor;
-        if (desc.statusIconClasses.contains(cn)) return true;
-        for (String kw : desc.slotIconClassKeywords) {
-            if (cn.endsWith(kw) || cn.contains(kw)) return true;
+        return classifyViewClass(v.getClass()) == KIND_SLOT;
+    }
+
+    private Object getNotifGetterCached(Class<?> cls) {
+        Object cached = notifGetterCache.get(cls);
+        if (cached != null) return cached;
+        Object resolved = REFLECT_MISS;
+        try {
+            Method m = cls.getMethod("getNotification");
+            m.setAccessible(true);
+            resolved = m;
+        } catch (Throwable ignored) {}
+        notifGetterCache.put(cls, resolved);
+        return resolved;
+    }
+
+    private Object getNotifFieldCached(Class<?> cls) {
+        Object cached = notifFieldCache.get(cls);
+        if (cached != null) return cached;
+        Object resolved = REFLECT_MISS;
+        Class<?> c = cls;
+        int levels = 0;
+        while (c != null && c != Object.class && levels < 8) {
+            try {
+                Field f = c.getDeclaredField("mNotification");
+                f.setAccessible(true);
+                resolved = f;
+                break;
+            } catch (Throwable ignored) {}
+            c = c.getSuperclass();
+            levels++;
         }
-        return false;
+        notifFieldCache.put(cls, resolved);
+        return resolved;
     }
 
     public boolean isNotificationIconView(View v) {
         if (v == null) return false;
-        try {
-            Method m = v.getClass().getMethod("getNotification");
-            if (m.invoke(v) != null) return true;
-        } catch (Throwable ignored) {}
-        try {
-            Object n = HookBridge.getObjectField(v, "mNotification");
-            if (n != null) return true;
-        } catch (Throwable ignored) {}
+        Class<?> cls = v.getClass();
+        Object getter = getNotifGetterCached(cls);
+        if (getter instanceof Method) {
+            try {
+                if (((Method) getter).invoke(v) != null) return true;
+            } catch (Throwable ignored) {}
+        }
+        Object field = getNotifFieldCached(cls);
+        if (field instanceof Field) {
+            try {
+                if (((Field) field).get(v) != null) return true;
+            } catch (Throwable ignored) {}
+        }
         return false;
+    }
+
+    private boolean isSlotEnabledInCapsule(String slotId) {
+        com.circular.evox.GestureConfig cfg = viewManager.getConfig();
+        if (cfg == null) return false;
+        if (com.circular.evox.GestureConfig.STYLE_RING.equals(cfg.style)) {
+            return slotId.equals(cfg.ringCenterItem);
+        }
+        return com.circular.evox.GestureConfig.parseCapsuleItems(cfg.capsuleItems, cfg.capsuleMaxItems).contains(slotId);
     }
 
     public boolean isTargetHiddenSlot(String slot) {
@@ -311,13 +408,9 @@ public final class ViewMountHelper {
         // 通知图标的 slot 通常为应用包名或 "包名/id"，绝不拦截
         if (slot.indexOf('.') >= 0 || slot.indexOf('/') >= 0) return false;
         String lower = slot.toLowerCase(Locale.US).trim();
-        return lower.equals("wifi")
-                || lower.equals("slave_wifi")
-                || lower.equals("wifi_slave")
-                || lower.equals("dual_wifi")
-                || lower.endsWith("_wifi")
-                || lower.startsWith("wifi_")
-                || lower.equals("vpn")
+
+        // 信号点阵与 VPN 始终由胶囊边框接管，保持隐藏原生图标
+        if (lower.equals("vpn")
                 || lower.equals("nosim")
                 || lower.equals("no_sim")
                 || lower.equals("mobile")
@@ -326,53 +419,157 @@ public final class ViewMountHelper {
                 || lower.startsWith("mobile_")
                 || lower.endsWith("_mobile")
                 || lower.equals("stacked")
-                || lower.startsWith("stacked_");
+                || lower.startsWith("stacked_")) {
+            return true;
+        }
+
+        // 以下原生状态栏图标仅在胶囊/圆环中已勾选对应显示项时才隐藏，未勾选保持原样
+        if (lower.equals("wifi")
+                || lower.equals("slave_wifi")
+                || lower.equals("wifi_slave")
+                || lower.equals("dual_wifi")
+                || lower.endsWith("_wifi")
+                || lower.startsWith("wifi_")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_NET);
+        }
+        if (lower.equals("bluetooth") || lower.equals("bt") || lower.equals("bluetooth_handsfree_battery") || lower.equals("headset")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_BLUETOOTH);
+        }
+        if (lower.equals("nfc") || lower.equals("nfc_on") || lower.equals("nfcs")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_NFC);
+        }
+        if (lower.equals("volume") || lower.equals("mute") || lower.equals("vibrate") || lower.equals("silent") || lower.equals("ringer")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_RINGER);
+        }
+        if (lower.equals("alarm_clock") || lower.equals("alarm")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_ALARM);
+        }
+        if (lower.equals("location") || lower.equals("gps")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_LOCATION);
+        }
+        if (lower.equals("zen") || lower.equals("dnd") || lower.equals("do_not_disturb")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_DND);
+        }
+        if (lower.equals("hotspot") || lower.equals("wifi_ap")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_HOTSPOT);
+        }
+        if (lower.equals("airplane") || lower.equals("flight") || lower.equals("flight_mode")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_AIRPLANE);
+        }
+        if (lower.equals("networkspeed") || lower.equals("network_speed") || lower.equals("netspeed")
+                || lower.equals("net_speed") || lower.equals("speed") || lower.equals("traffic")) {
+            return isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_NET_SPEED);
+        }
+        return false;
     }
 
     public boolean isHiddenSlotIcon(View v) {
         if (v == null || CapsuleViewManager.isOurCapsuleView(v)) return false;
-        if (isExemptArea(v)) return false;
-        if (!isSlotIconClass(v)) return false;
+        if (classifyViewClass(v.getClass()) != KIND_SLOT) return false;
         if (isNotificationIconView(v)) return false;
-        return isTargetHiddenSlot(readStatIconSlot(v));
+        if (!isTargetHiddenSlot(readStatIconSlot(v))) return false;
+        return !isExemptArea(v);
     }
 
-    public void killSlotIcon(View child, String slot) {
-        child.setVisibility(View.GONE);
-        if (child instanceof ImageView) {
-            try { ((ImageView) child).setImageDrawable(null); }
-            catch (Throwable ignored) {}
-        } else {
-            ViewGroup.LayoutParams lp = child.getLayoutParams();
-            if (lp != null && (lp.width != 0 || lp.height != 0)) {
+    /**
+     * 彻底折叠被隐藏的原生信号 / Wi-Fi / 电池 / 槽位视图，清零宽高、内边距与水平外边距，
+     * 防止在状态栏或锁屏网速与胶囊之间留下空白占位。
+     */
+    public void collapseHiddenView(View v) {
+        if (v == null || CapsuleViewManager.isOurCapsuleView(v) || viewManager.isComposeHostView(v)) return;
+        v.setVisibility(View.GONE);
+        if (v.getPaddingLeft() != 0 || v.getPaddingRight() != 0
+                || v.getPaddingTop() != 0 || v.getPaddingBottom() != 0) {
+            try { v.setPadding(0, 0, 0, 0); } catch (Throwable ignored) {}
+        }
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp != null && !lp.getClass().getName().contains("ConstraintLayout")) {
+            boolean changed = false;
+            if (lp.width != 0 || lp.height != 0) {
                 lp.width = 0;
                 lp.height = 0;
-                child.setLayoutParams(lp);
+                changed = true;
+            }
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                if (mlp.leftMargin != 0 || mlp.rightMargin != 0
+                        || mlp.getMarginStart() != 0 || mlp.getMarginEnd() != 0) {
+                    mlp.leftMargin = 0;
+                    mlp.rightMargin = 0;
+                    mlp.setMarginStart(0);
+                    mlp.setMarginEnd(0);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                try { v.setLayoutParams(lp); } catch (Throwable ignored) {}
             }
         }
     }
 
-    public String readStatIconSlot(View v) {
+    public void killSlotIcon(View child, String slot) {
+        if (child instanceof ImageView) {
+            try { ((ImageView) child).setImageDrawable(null); }
+            catch (Throwable ignored) {}
+        }
+        collapseHiddenView(child);
+    }
+
+    private Object getSlotGetterCached(Class<?> cls) {
+        Object cached = slotGetterCache.get(cls);
+        if (cached != null) return cached;
+        Object resolved = REFLECT_MISS;
         try {
-            Method m = v.getClass().getMethod("getSlot");
-            Object res = m.invoke(v);
-            if (res instanceof String) return (String) res;
+            Method m = cls.getMethod("getSlot");
+            m.setAccessible(true);
+            resolved = m;
         } catch (Throwable ignored) {}
+        slotGetterCache.put(cls, resolved);
+        return resolved;
+    }
+
+    private Object getSlotFieldCached(Class<?> cls) {
+        Object cached = slotFieldCache.get(cls);
+        if (cached != null) return cached;
+        Object resolved = REFLECT_MISS;
         try {
-            Class<?> c = v.getClass();
+            Class<?> c = cls;
             int levels = 0;
+            outer:
             while (c != null && c != Object.class && levels < 6) {
                 for (Field f : c.getDeclaredFields()) {
                     String fn = f.getName();
                     if (("mSlot".equals(fn) || "slot".equals(fn)) && f.getType() == String.class) {
                         f.setAccessible(true);
-                        return (String) f.get(v);
+                        resolved = f;
+                        break outer;
                     }
                 }
                 c = c.getSuperclass();
                 levels++;
             }
         } catch (Throwable ignored) {}
+        slotFieldCache.put(cls, resolved);
+        return resolved;
+    }
+
+    public String readStatIconSlot(View v) {
+        if (v == null) return null;
+        Class<?> cls = v.getClass();
+        Object getter = getSlotGetterCached(cls);
+        if (getter instanceof Method) {
+            try {
+                Object res = ((Method) getter).invoke(v);
+                if (res instanceof String) return (String) res;
+            } catch (Throwable ignored) {}
+        }
+        Object field = getSlotFieldCached(cls);
+        if (field instanceof Field) {
+            try {
+                Object res = ((Field) field).get(v);
+                if (res instanceof String) return (String) res;
+            } catch (Throwable ignored) {}
+        }
         return null;
     }
 
@@ -386,15 +583,8 @@ public final class ViewMountHelper {
         }
         if (!isExemptArea(bv)) {
             bv.setTag(CapsuleViewManager.HIDDEN_BATTERY_TAG);
-            bv.setVisibility(View.GONE);
             bv.setAlpha(0f);
-            ViewGroup.LayoutParams lp = bv.getLayoutParams();
-            if (lp != null && !lp.getClass().getName().contains("ConstraintLayout")
-                    && (lp.width != 0 || lp.height != 0)) {
-                lp.width = 0;
-                lp.height = 0;
-                bv.setLayoutParams(lp);
-            }
+            collapseHiddenView(bv);
             if (isInsideQuickStatusBar(bv) && viewManager.getConfig().showOnQsHeader) {
                 tryAttachShadeCapsuleNear(bv);
             } else if (isInsideKeyguardHeader(bv) && viewManager.getConfig().showOnLockscreen) {
@@ -438,7 +628,7 @@ public final class ViewMountHelper {
             v.postDelayed(() -> deferredGoneIfNotExempt(v, 1), 600);
             return;
         }
-        v.setVisibility(View.GONE);
+        collapseHiddenView(v);
         if (isBatteryRelatedView(v)) {
             if (isInsideQuickStatusBar(v) && viewManager.getConfig().showOnQsHeader) {
                 tryAttachShadeCapsuleNear(v);
@@ -460,17 +650,10 @@ public final class ViewMountHelper {
                 if (isHiddenSlotIcon(child)) {
                     killSlotIcon(child, readStatIconSlot(child));
                 } else {
-                    child.setVisibility(View.GONE);
                     if (isBatteryRelatedView(child)) {
                         child.setAlpha(0f);
                     }
-                }
-                ViewGroup.LayoutParams lp = child.getLayoutParams();
-                if (lp != null && !lp.getClass().getName().contains("ConstraintLayout")
-                        && (lp.width != 0 || lp.height != 0)) {
-                    lp.width = 0;
-                    lp.height = 0;
-                    child.setLayoutParams(lp);
+                    collapseHiddenView(child);
                 }
             } else if (child instanceof ViewGroup) {
                 purgeNativeChildrenRecursive((ViewGroup) child);
@@ -541,8 +724,18 @@ public final class ViewMountHelper {
         return !isExcludedContainer(v);
     }
 
+    public boolean isPrivacyContainer(View v) {
+        if (v == null) return false;
+        int id = v.getId();
+        if (id != View.NO_ID && id > 0) {
+            String name = getResEntryNameCached(v, id).toLowerCase(Locale.US);
+            if (name.contains("privacy")) return true;
+        }
+        return v.getClass().getName().toLowerCase(Locale.US).contains("privacy");
+    }
+
     public LinearLayout findSafeHorizontalLinearLayout(View root) {
-        if (root == null) return null;
+        if (root == null || root.getVisibility() == View.GONE || isPrivacyContainer(root)) return null;
         if (isSafeHorizontalLinearLayout(root)) return (LinearLayout) root;
         if (root instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) root;
@@ -723,12 +916,17 @@ public final class ViewMountHelper {
             }
         }
 
-        View existing = findExistingCapsuleView(rootView);
+        View kgDedupRoot = isInsideKeyguardHeader(rootView) ? findAreaRootView(rootView, AREA_FLAG_KG) : null;
+        if (kgDedupRoot == null && isInsideKeyguardHeader(rootView)) kgDedupRoot = rootView;
+        View existing = findExistingCapsuleView(kgDedupRoot != null ? kgDedupRoot : rootView);
         if (existing != null) {
+            if (kgDedupRoot != null) {
+                removeDuplicateCapsulesInSubtree(kgDedupRoot, existing);
+            }
             boolean alreadyInSafeLinear = (existing.getParent() instanceof View)
                     && isSafeHorizontalLinearLayout((View) existing.getParent());
             boolean needMigrateToLinear = !alreadyInSafeLinear && isSafeHorizontalLinearLayout(targetContainer);
-            if (!needMigrateToLinear && isViewAndAncestorsNotGone(existing, rootView)) {
+            if (!needMigrateToLinear && isViewAndAncestorsNotGone(existing, kgDedupRoot != null ? kgDedupRoot : rootView)) {
                 return;
             }
             if (existing.getParent() instanceof ViewGroup) {
@@ -809,6 +1007,10 @@ public final class ViewMountHelper {
 
         String viewTag = isInsideKeyguardHeader(rootView) ? CapsuleViewManager.KG_VIEW_TAG
                 : (isInsideQuickStatusBar(rootView) ? CapsuleViewManager.SHADE_VIEW_TAG : CapsuleViewManager.HOME_VIEW_TAG);
+        if (CapsuleViewManager.KG_VIEW_TAG.equals(viewTag)
+                && viewManager.hasAttachedKeyguardCapsule(targetContainer)) {
+            return;
+        }
         CircularStatusView circularView = viewManager.createConfiguredView(context, viewTag);
 
         float density = context.getResources().getDisplayMetrics().density;
@@ -840,11 +1042,19 @@ public final class ViewMountHelper {
         if (CapsuleViewManager.HOME_VIEW_TAG.equals(viewTag) && isSafeHorizontalLinearLayout(targetContainer)) {
             CircularStatusView prev = viewManager.getPrimaryView();
             if (prev != null && prev != circularView && prev.getParent() instanceof ViewGroup
-                    && !isSafeHorizontalLinearLayout((View) prev.getParent())) {
+                    && !isSafeHorizontalLinearLayout((View) prev.getParent())
+                    && !prev.getParent().getClass().getName().contains("MiuiStatusBatteryContainer")) {
                 try { ((ViewGroup) prev.getParent()).removeView(prev); } catch (Throwable ignored) {}
             }
         }
         targetContainer.addView(circularView, lp);
+        if (CapsuleViewManager.KG_VIEW_TAG.equals(viewTag)) {
+            View kgCleanupRoot = findAreaRootView(targetContainer, AREA_FLAG_KG);
+            removeDuplicateCapsulesInSubtree(kgCleanupRoot != null ? kgCleanupRoot : rootView, circularView);
+        } else if (CapsuleViewManager.SHADE_VIEW_TAG.equals(viewTag)) {
+            View qsCleanupRoot = findAreaRootView(targetContainer, AREA_FLAG_QS);
+            removeDuplicateCapsulesInSubtree(qsCleanupRoot != null ? qsCleanupRoot : rootView, circularView);
+        }
         if (targetContainer instanceof LinearLayout) {
             circularView.syncOffsetXLayout();
         }
@@ -887,9 +1097,13 @@ public final class ViewMountHelper {
             CircularStatusView prev = viewManager.getPrimaryView();
             if (prev != null && prev.getParent() instanceof ViewGroup) {
                 ViewGroup prevParent = (ViewGroup) prev.getParent();
-                if (prevParent != targetLl) {
-                    try { prevParent.removeView(prev); } catch (Throwable ignored) {}
+                if (prevParent == targetLl) return;
+                // 若主胶囊已稳定挂载在状态栏水平 LinearLayout 或 HyperOS 4 原生电池容器中且仍在窗口树内，绝不因其他电池视图绑定而被误拆迁
+                if (prev.isAttachedToWindow() && (isSafeHorizontalLinearLayout(prevParent)
+                        || prevParent.getClass().getName().contains("MiuiStatusBatteryContainer"))) {
+                    return;
                 }
+                try { prevParent.removeView(prev); } catch (Throwable ignored) {}
             }
 
             Context ctx = targetLl.getContext();
@@ -923,9 +1137,70 @@ public final class ViewMountHelper {
         }
     }
 
+    public static void removeDuplicateCapsulesInSubtree(View root, View keepCapsule) {
+        if (!(root instanceof ViewGroup)) return;
+        ViewGroup vg = (ViewGroup) root;
+        for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+            View c = vg.getChildAt(i);
+            if (c == keepCapsule) continue;
+            if (CapsuleViewManager.isOurCapsuleView(c)) {
+                try { vg.removeViewAt(i); } catch (Throwable ignored) {}
+            } else if (c instanceof ViewGroup) {
+                removeDuplicateCapsulesInSubtree(c, keepCapsule);
+            }
+        }
+    }
+
+    private View findAreaRootView(View start, int targetFlag) {
+        View cur = start;
+        View matched = null;
+        int depth = 0;
+        while (cur != null && depth < 14) {
+            int f = getClassAreaFlags(cur.getClass());
+            int id = cur.getId();
+            if (id != View.NO_ID && id > 0) {
+                f |= getResIdAreaFlags(cur, id);
+            }
+            if ((f & targetFlag) != 0) {
+                matched = cur;
+            }
+            ViewParent parent = cur.getParent();
+            cur = (parent instanceof View) ? (View) parent : null;
+            depth++;
+        }
+        return matched;
+    }
+
+    private static boolean isInsideMiuiManagedShadeHeader(View v) {
+        View cur = v;
+        int depth = 0;
+        while (cur != null && depth < 12) {
+            String cn = cur.getClass().getName();
+            if (cn.contains("MiuiNotificationHeaderView")
+                    || cn.contains("QSControlCenterHeaderView")
+                    || cn.contains("ControlCenterStatusBar")
+                    || cn.contains("MiuiHeaderView")
+                    || cn.contains("MiuiQSHeader")
+                    || cn.contains("MiuiStatusBarHeader")
+                    || cn.contains("MiuiCombinedHeader")
+                    || cn.contains("ControlCenterHeader")
+                    || cn.contains("MiuiQuickStatusBarHeader")
+                    || cn.contains("ControlCenterFakeStatusIcons")) {
+                return true;
+            }
+            ViewParent parent = cur.getParent();
+            cur = (parent instanceof View) ? (View) parent : null;
+            depth++;
+        }
+        return false;
+    }
+
     public void tryAttachKeyguardCapsuleNear(View batteryView) {
         if (batteryView == null || !viewManager.getConfig().showOnLockscreen) return;
         try {
+            if (viewManager.hasAttachedKeyguardCapsule(batteryView)) return;
+            View kgRoot = findAreaRootView(batteryView, AREA_FLAG_KG);
+            if (kgRoot != null && findExistingCapsuleView(kgRoot) != null) return;
             ViewParent vp = batteryView.getParent();
             LinearLayout targetLl = null;
             View anchorInLl = batteryView;
@@ -972,6 +1247,7 @@ public final class ViewMountHelper {
                 targetLl.addView(cv, llp);
             }
             cv.syncOffsetXLayout();
+            removeDuplicateCapsulesInSubtree(kgRoot != null ? kgRoot : targetLl, cv);
             viewManager.registerAndBindView(ctx, cv);
         } catch (Throwable t) {
             HookBridge.log("CapsuleBar tryAttachKeyguardCapsuleNear safe-catch: " + t);
@@ -981,6 +1257,10 @@ public final class ViewMountHelper {
     public void tryAttachShadeCapsuleNear(View batteryView) {
         if (batteryView == null || !viewManager.getConfig().showOnQsHeader) return;
         try {
+            // MIUI/HyperOS 下拉通知栏与控制中心由 MiuiHeaderAndControlCenterPatch 统一托管，防止重复挂载多个胶囊
+            if (isInsideMiuiManagedShadeHeader(batteryView)) return;
+            View qsRoot = findAreaRootView(batteryView, AREA_FLAG_QS);
+            if (qsRoot != null && findExistingCapsuleView(qsRoot) != null) return;
             ViewParent vp = batteryView.getParent();
             LinearLayout targetLl = null;
             int depth = 0;
@@ -1014,6 +1294,7 @@ public final class ViewMountHelper {
             llp.setMarginEnd((int) (2 * density));
             targetLl.addView(cv, llp);
             cv.syncOffsetXLayout();
+            removeDuplicateCapsulesInSubtree(qsRoot != null ? qsRoot : targetLl, cv);
             viewManager.registerAndBindView(ctx, cv);
         } catch (Throwable t) {
             HookBridge.log("CapsuleBar tryAttachShadeCapsuleNear safe-catch: " + t);

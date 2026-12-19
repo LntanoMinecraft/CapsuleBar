@@ -8,6 +8,8 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -54,6 +56,15 @@ public final class CapsuleViewManager {
     private volatile boolean keyguardShowing = false;
     private volatile float shadeExpansion = 0f;
     private final Map<String, Float> panelExpansions = new HashMap<>();
+    private final int[] homeRestingLoc = new int[2];
+    private int homeRestingW = 0;
+    private int homeRestingH = 0;
+    private boolean hasHomeRestingLoc = false;
+    private final int[] shadeRestingLoc = new int[2];
+    private int shadeRestingW = 0;
+    private int shadeRestingH = 0;
+    private boolean hasShadeRestingLoc = false;
+    private WeakReference<CircularStatusView> glideOverlayRef;
     private volatile boolean shadeTransitionMutexEnabled = false;
     private volatile boolean composeHomeSlotMounted = false;
     private volatile WeakReference<CircularStatusView> primaryViewRef = null;
@@ -194,6 +205,9 @@ public final class CapsuleViewManager {
                 .putString(GestureConfig.KEY_TAP_ACTION, config.tapAction)
                 .putString(GestureConfig.KEY_TAP_TILE_SPEC, config.tapTileSpec)
                 .putString(GestureConfig.KEY_TAP_TILE_LABEL, config.tapTileLabel)
+                .putString(GestureConfig.KEY_DOUBLE_TAP_ACTION, config.doubleTapAction)
+                .putString(GestureConfig.KEY_DOUBLE_TAP_TILE_SPEC, config.doubleTapTileSpec)
+                .putString(GestureConfig.KEY_DOUBLE_TAP_TILE_LABEL, config.doubleTapTileLabel)
                 .putString(GestureConfig.KEY_LONG_ACTION, config.longAction)
                 .putString(GestureConfig.KEY_LONG_TILE_SPEC, config.longTileSpec)
                 .putString(GestureConfig.KEY_LONG_TILE_LABEL, config.longTileLabel)
@@ -208,6 +222,7 @@ public final class CapsuleViewManager {
                 .putBoolean(GestureConfig.KEY_SHOW_QS_HEADER, config.showOnQsHeader)
                 .putString(GestureConfig.KEY_COLOR_MODE, config.colorMode)
                 .putInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, config.customChargeColor)
+                .putInt(GestureConfig.KEY_CUSTOM_FAST_CHARGE_COLOR, config.customFastChargeColor)
                 .putInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, config.customLowBattColor)
                 .putInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, config.customPowerSaveColor)
                 .putInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, config.customVpnColor)
@@ -216,6 +231,15 @@ public final class CapsuleViewManager {
                 .putBoolean(GestureConfig.KEY_CAPSULE_FILL_ENABLED, config.capsuleFillEnabled)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, config.capsuleFillColor)
                 .putInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, config.capsuleFillAlpha)
+                .putBoolean(GestureConfig.KEY_ADAPTIVE_WIDTH, config.adaptiveWidth)
+                .putInt(GestureConfig.KEY_CAPSULE_MAX_ITEMS, config.capsuleMaxItems)
+                .putString(GestureConfig.KEY_CAPSULE_ITEMS, config.capsuleItems)
+                .putString(GestureConfig.KEY_RING_CENTER_ITEM, config.ringCenterItem)
+                .putBoolean(GestureConfig.KEY_ANTI_BURN_IN, config.antiBurnIn)
+                .putBoolean(GestureConfig.KEY_CHARGING_WAVY_PROGRESS, config.chargingWavyProgress)
+                .putBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, config.capsuleSeparatorDot)
+                .putBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, config.shadeGlideAnim)
+                .putBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, config.dualCellBattery)
                 .apply();
     }
 
@@ -250,6 +274,9 @@ public final class CapsuleViewManager {
         config.tapAction = sp.getString(GestureConfig.KEY_TAP_ACTION, GestureConfig.DEFAULT_TAP_ACTION);
         config.tapTileSpec = sp.getString(GestureConfig.KEY_TAP_TILE_SPEC, "");
         config.tapTileLabel = sp.getString(GestureConfig.KEY_TAP_TILE_LABEL, "");
+        config.doubleTapAction = sp.getString(GestureConfig.KEY_DOUBLE_TAP_ACTION, GestureConfig.DEFAULT_DOUBLE_TAP_ACTION);
+        config.doubleTapTileSpec = sp.getString(GestureConfig.KEY_DOUBLE_TAP_TILE_SPEC, "");
+        config.doubleTapTileLabel = sp.getString(GestureConfig.KEY_DOUBLE_TAP_TILE_LABEL, "");
         config.longAction = sp.getString(GestureConfig.KEY_LONG_ACTION, GestureConfig.DEFAULT_LONG_ACTION);
         config.longTileSpec = sp.getString(GestureConfig.KEY_LONG_TILE_SPEC, "");
         config.longTileLabel = sp.getString(GestureConfig.KEY_LONG_TILE_LABEL, "");
@@ -266,6 +293,7 @@ public final class CapsuleViewManager {
         config.showOnQsHeader = sp.getBoolean(GestureConfig.KEY_SHOW_QS_HEADER, false);
         config.colorMode = sp.getString(GestureConfig.KEY_COLOR_MODE, GestureConfig.COLOR_MODE_MONET);
         config.customChargeColor = sp.getInt(GestureConfig.KEY_CUSTOM_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR);
+        config.customFastChargeColor = sp.getInt(GestureConfig.KEY_CUSTOM_FAST_CHARGE_COLOR, GestureConfig.DEFAULT_CUSTOM_FAST_CHARGE_COLOR);
         config.customLowBattColor = sp.getInt(GestureConfig.KEY_CUSTOM_LOW_BATT_COLOR, GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR);
         config.customPowerSaveColor = sp.getInt(GestureConfig.KEY_CUSTOM_POWER_SAVE_COLOR, GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR);
         config.customVpnColor = sp.getInt(GestureConfig.KEY_CUSTOM_VPN_COLOR, GestureConfig.DEFAULT_CUSTOM_VPN_COLOR);
@@ -275,21 +303,39 @@ public final class CapsuleViewManager {
         config.capsuleFillColor = sp.getInt(GestureConfig.KEY_CAPSULE_FILL_COLOR, GestureConfig.DEFAULT_CAPSULE_FILL_COLOR);
         config.capsuleFillAlpha = GestureConfig.clampFillAlpha(
                 sp.getInt(GestureConfig.KEY_CAPSULE_FILL_ALPHA, GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA));
+        config.adaptiveWidth = sp.getBoolean(GestureConfig.KEY_ADAPTIVE_WIDTH, true);
+        config.capsuleMaxItems = GestureConfig.clampMaxItems(
+                sp.getInt(GestureConfig.KEY_CAPSULE_MAX_ITEMS, GestureConfig.DEFAULT_CAPSULE_MAX_ITEMS));
+        config.capsuleItems = GestureConfig.joinCapsuleItems(GestureConfig.parseCapsuleItems(
+                sp.getString(GestureConfig.KEY_CAPSULE_ITEMS, GestureConfig.DEFAULT_CAPSULE_ITEMS),
+                config.capsuleMaxItems));
+        config.ringCenterItem = sp.getString(GestureConfig.KEY_RING_CENTER_ITEM, GestureConfig.DEFAULT_RING_CENTER_ITEM);
+        config.antiBurnIn = sp.getBoolean(GestureConfig.KEY_ANTI_BURN_IN, true);
+        config.chargingWavyProgress = sp.getBoolean(GestureConfig.KEY_CHARGING_WAVY_PROGRESS, false);
+        config.capsuleSeparatorDot = sp.getBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, true);
+        config.shadeGlideAnim = sp.getBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, true);
+        config.dualCellBattery = sp.getBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, false);
+        state.setDualCellBattery(config.dualCellBattery);
     }
 
     public void syncLockscreenVisibility() {
-        final boolean hasDedicatedKg = hasActiveViewWithTag(KG_VIEW_TAG);
         final CircularStatusView primary = getPrimaryView();
         for (CircularStatusView v : getActiveViewsSnapshot()) {
             if (!HOME_VIEW_TAG.equals(v.getTag()) && v != primary) continue;
-            boolean inFrame = v.getParent() instanceof FrameLayout
-                    && !COMPOSE_WRAPPER_TAG.equals(((View) v.getParent()).getTag());
-            // 若锁屏状态栏已独立挂载 KG_VIEW_TAG，锁屏时必须隐藏主状态栏胶囊，避免双胶囊重叠
-            final boolean hideHome = keyguardShowing && (!config.showOnLockscreen || inFrame || hasDedicatedKg);
             v.post(() -> {
+                // 仅当主胶囊直接挂载在 FrameLayout 覆盖层（锁屏时父容器不会被系统隐藏）时，才在锁屏态主动隐藏；
+                // 挂载在 PhoneStatusBarView 等 LinearLayout 内部时随系统主状态栏统一显隐，
+                // 且在 UI 线程实时读取 volatile keyguardShowing，彻底消除解锁竞态/漏回调导致胶囊永久 INVISIBLE。
+                boolean inFrame = v.getParent() instanceof FrameLayout
+                        && !COMPOSE_WRAPPER_TAG.equals(((View) v.getParent()).getTag());
+                boolean hideHome = this.keyguardShowing && inFrame;
                 int targetVis = hideHome ? View.INVISIBLE : View.VISIBLE;
                 if (v.getVisibility() != targetVis) {
                     v.setVisibility(targetVis);
+                }
+                if (!hideHome && (!this.shadeTransitionMutexEnabled || this.shadeExpansion <= 0.05f)
+                        && v.getAlpha() < 0.99f) {
+                    v.setAlpha(1f);
                 }
             });
         }
@@ -313,23 +359,246 @@ public final class CapsuleViewManager {
         applyShadeTransitionMutex();
     }
 
+    private void setViewsSuppressed(List<CircularStatusView> views, String targetTag, boolean suppress, float alpha) {
+        for (CircularStatusView v : views) {
+            if (!targetTag.equals(v.getTag())) continue;
+            if (v.suppressDrawForGlide != suppress) {
+                v.suppressDrawForGlide = suppress;
+                v.invalidate();
+            }
+            if (v.getAlpha() != alpha) {
+                v.setAlpha(alpha);
+            }
+        }
+    }
+
     private void applyShadeTransitionMutex() {
         if (!shadeTransitionMutexEnabled) return;
-        final boolean hasShadeCap = config.showOnQsHeader && hasActiveViewWithTag(SHADE_VIEW_TAG);
-        final boolean shadeActive = hasShadeCap && !keyguardShowing && shadeExpansion > 0.05f;
-        for (CircularStatusView v : getActiveViewsSnapshot()) {
+        final List<CircularStatusView> views = getActiveViewsSnapshot();
+        CircularStatusView homeView = null;
+        CircularStatusView shadeView = null;
+        for (CircularStatusView v : views) {
             Object tag = v.getTag();
             if (HOME_VIEW_TAG.equals(tag)) {
-                final float targetAlpha = shadeActive ? 0f : 1f;
-                if (v.getAlpha() != targetAlpha) {
-                    v.post(() -> v.setAlpha(targetAlpha));
+                if (homeView == null || (v.isAttachedToWindow() && v.getWidth() > 0)) {
+                    homeView = v;
                 }
             } else if (SHADE_VIEW_TAG.equals(tag)) {
-                // 下拉顶栏胶囊由系统顶栏自身控制显隐与动画，始终保持 alpha=1 防止分离面板切换/清通知时闪烁
-                if (v.getAlpha() != 1f) {
-                    v.post(() -> v.setAlpha(1f));
+                if (shadeView == null
+                        || (v.isShown() && v.getWidth() > 0 && (!shadeView.isShown() || shadeView.getWidth() <= 0))
+                        || (!shadeView.isAttachedToWindow() && v.isAttachedToWindow())) {
+                    shadeView = v;
                 }
             }
+        }
+
+        final boolean hasShadeCap = config.showOnQsHeader && shadeView != null;
+        final float t = Math.max(0f, Math.min(1f, shadeExpansion));
+        final boolean glideEnabled = config.shadeGlideAnim && hasShadeCap && homeView != null && !keyguardShowing;
+
+        if (!glideEnabled) {
+            hideGlideOverlay();
+            final boolean shadeActive = hasShadeCap && !keyguardShowing && t > 0.05f;
+            for (CircularStatusView v : views) {
+                Object tag = v.getTag();
+                if (HOME_VIEW_TAG.equals(tag)) {
+                    final float targetAlpha = shadeActive ? 0f : 1f;
+                    v.post(() -> {
+                        if (v.suppressDrawForGlide) {
+                            v.suppressDrawForGlide = false;
+                            v.invalidate();
+                        }
+                        if (v.getAlpha() != targetAlpha) v.setAlpha(targetAlpha);
+                    });
+                } else if (SHADE_VIEW_TAG.equals(tag)) {
+                    v.post(() -> {
+                        if (v.suppressDrawForGlide) {
+                            v.suppressDrawForGlide = false;
+                            v.invalidate();
+                        }
+                        if (v.getAlpha() != 1f) v.setAlpha(1f);
+                    });
+                }
+            }
+            return;
+        }
+
+        final CircularStatusView fHome = homeView;
+        final CircularStatusView fShade = shadeView;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyContinuousGlide(views, fHome, fShade, t);
+        } else {
+            fShade.post(() -> applyContinuousGlide(views, fHome, fShade, t));
+        }
+    }
+
+    private void disableClippingUpward(View v, int levels) {
+        android.view.ViewParent p = v.getParent();
+        int step = 0;
+        while (p instanceof ViewGroup && step < levels) {
+            ViewGroup vg = (ViewGroup) p;
+            if (vg.getClipChildren()) vg.setClipChildren(false);
+            if (vg.getClipToPadding()) vg.setClipToPadding(false);
+            if (vg.getBackground() == null && vg.getClipToOutline()) vg.setClipToOutline(false);
+            p = vg.getParent();
+            step++;
+        }
+    }
+
+    private float computeEffectiveAlpha(View v) {
+        return computeChainAlpha(v, false);
+    }
+
+    private float computeParentEffectiveAlpha(View v) {
+        return computeChainAlpha(v, true);
+    }
+
+    private float computeChainAlpha(View v, boolean startFromParent) {
+        if (v == null || !v.isShown()) return 0f;
+        float a = 1f;
+        View cur;
+        if (startFromParent) {
+            android.view.ViewParent p = v.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        } else {
+            cur = v;
+        }
+        int depth = 0;
+        while (cur != null && depth < 24) {
+            if (cur.getVisibility() != View.VISIBLE) return 0f;
+            a *= cur.getAlpha();
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                try {
+                    a *= cur.getTransitionAlpha();
+                } catch (Throwable ignored) {}
+            }
+            if (a <= 0.01f) return 0f;
+            android.view.ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+            depth++;
+        }
+        return Math.max(0f, Math.min(1f, a));
+    }
+
+    private void hideGlideOverlay() {
+        CircularStatusView ov = glideOverlayRef != null ? glideOverlayRef.get() : null;
+        if (ov != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (ov.getVisibility() != View.GONE) ov.setVisibility(View.GONE);
+            } else {
+                ov.post(() -> {
+                    if (ov.getVisibility() != View.GONE) ov.setVisibility(View.GONE);
+                });
+            }
+        }
+    }
+
+    private CircularStatusView ensureGlideOverlay(CircularStatusView shadeV) {
+        if (shadeV == null || !shadeV.isAttachedToWindow()) return null;
+        View root = shadeV.getRootView();
+        if (!(root instanceof ViewGroup)) return null;
+        ViewGroup rootGroup = (ViewGroup) root;
+
+        CircularStatusView existing = glideOverlayRef != null ? glideOverlayRef.get() : null;
+        if (existing != null && existing.getParent() == rootGroup) {
+            return existing;
+        }
+        if (existing != null && existing.getParent() instanceof ViewGroup) {
+            try { ((ViewGroup) existing.getParent()).removeView(existing); } catch (Throwable ignored) {}
+        }
+
+        try {
+            CircularStatusView ov = new CircularStatusView(shadeV.getContext());
+            ov.setTag("circular_status_view_glide_overlay");
+            ov.isTransitionOverlay = true;
+            ov.hasGestureActive = false;
+            ov.setClickable(false);
+            ov.setLongClickable(false);
+            ov.setFocusable(false);
+            ov.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            ov.setElevation(100f);
+            ov.setVisibility(View.GONE);
+            ov.applyVisualConfig(config);
+            state.applySnapshotToView(ov);
+
+            ViewGroup.LayoutParams lp = (rootGroup instanceof FrameLayout)
+                    ? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rootGroup.addView(ov, lp);
+            glideOverlayRef = new WeakReference<>(ov);
+            return ov;
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar ensureGlideOverlay err: " + t);
+            return null;
+        }
+    }
+
+    private static int blendArgb(int c1, int c2, float f) {
+        float inv = 1f - f;
+        int a = Math.round(Color.alpha(c1) * inv + Color.alpha(c2) * f);
+        int r = Math.round(Color.red(c1) * inv + Color.red(c2) * f);
+        int g = Math.round(Color.green(c1) * inv + Color.green(c2) * f);
+        int b = Math.round(Color.blue(c1) * inv + Color.blue(c2) * f);
+        return Color.argb(a, r, g, b);
+    }
+
+    private float computeVisibleParentAlpha(List<CircularStatusView> allViews, String targetTag,
+                                            int screenW, int screenH) {
+        float maxA = 0f;
+        int[] loc = new int[2];
+        for (CircularStatusView v : allViews) {
+            if (!targetTag.equals(v.getTag())) continue;
+            if (!v.isAttachedToWindow() || !v.isShown() || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
+            v.getLocationOnScreen(loc);
+            if (loc[0] + v.getWidth() <= 0 || loc[0] >= screenW
+                    || loc[1] + v.getHeight() <= 0 || loc[1] >= screenH) {
+                continue;
+            }
+            float a = computeParentEffectiveAlpha(v);
+            if (a > maxA) maxA = a;
+        }
+        return maxA;
+    }
+
+    private void applyContinuousGlide(List<CircularStatusView> allViews,
+                                      CircularStatusView homeV, CircularStatusView shadeV, float t) {
+        if (homeV == null || shadeV == null) return;
+        // 保持胶囊跟随系统原状态栏 / 控制中心 / 通知中心容器原生运动，
+        // 仅在交叉淡入淡出重叠的瞬间按父容器真实透明度（含 transitionAlpha）单胜者切换，
+        // 消除 2 帧纵向重叠虚影，同时确保任意时刻至少有一个可见胶囊不断帧。
+        hideGlideOverlay();
+
+        int screenW = shadeV.getResources().getDisplayMetrics().widthPixels;
+        int screenH = shadeV.getResources().getDisplayMetrics().heightPixels;
+
+        if (t <= 0.01f) {
+            setViewsSuppressed(allViews, HOME_VIEW_TAG, false, 1f);
+            setViewsSuppressed(allViews, SHADE_VIEW_TAG, false, 1f);
+            return;
+        }
+
+        float homeParentEff = computeVisibleParentAlpha(allViews, HOME_VIEW_TAG, screenW, screenH);
+        float shadeParentEff = computeVisibleParentAlpha(allViews, SHADE_VIEW_TAG, screenW, screenH);
+
+        if (t >= 0.98f && shadeParentEff >= 0.85f) {
+            setViewsSuppressed(allViews, HOME_VIEW_TAG, true, 0f);
+            setViewsSuppressed(allViews, SHADE_VIEW_TAG, false, 1f);
+            return;
+        }
+
+        if (homeParentEff > 0.05f && shadeParentEff > 0.05f) {
+            // 两者同时在屏幕上重叠的 1~2 帧：谁的父容器更清晰谁绘制，另一方短暂让位，避免重影跳变
+            if (shadeParentEff > homeParentEff + 0.02f) {
+                setViewsSuppressed(allViews, HOME_VIEW_TAG, true, 0f);
+                setViewsSuppressed(allViews, SHADE_VIEW_TAG, false, 1f);
+            } else {
+                setViewsSuppressed(allViews, HOME_VIEW_TAG, false, 1f);
+                setViewsSuppressed(allViews, SHADE_VIEW_TAG, true, 0f);
+            }
+        } else {
+            // 非重叠期两者均不抑制，完全跟随系统原生动画，绝不出现空白帧
+            setViewsSuppressed(allViews, HOME_VIEW_TAG, false, 1f);
+            setViewsSuppressed(allViews, SHADE_VIEW_TAG, false, 1f);
         }
     }
 
@@ -341,6 +610,14 @@ public final class CapsuleViewManager {
     }
 
     public void applyConfigToActiveViews() {
+        state.setDualCellBattery(config.dualCellBattery);
+        hasHomeRestingLoc = false;
+        hasShadeRestingLoc = false;
+        hideGlideOverlay();
+        CircularStatusView ov = glideOverlayRef != null ? glideOverlayRef.get() : null;
+        if (ov != null) {
+            ov.post(() -> ov.applyVisualConfig(config));
+        }
         for (CircularStatusView v : getActiveViewsSnapshot()) {
             v.post(() -> {
                 v.applyVisualConfig(config);
@@ -371,6 +648,7 @@ public final class CapsuleViewManager {
         filter.addAction(GestureConfig.ACTION_CONFIG_CHANGED);
         filter.addAction(GestureConfig.ACTION_REQUEST_TILES);
         filter.addAction(Intent.ACTION_USER_UNLOCKED);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
 
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
@@ -387,6 +665,8 @@ public final class CapsuleViewManager {
                         loadSysuiCacheIfNeeded(ctx);
                         applyConfigToActiveViews();
                     }
+                } else if (Intent.ACTION_USER_PRESENT.equals(act)) {
+                    setKeyguardShowing(false);
                 }
             }
         };
@@ -411,11 +691,54 @@ public final class CapsuleViewManager {
         circularView.applyVisualConfig(config);
         state.applySnapshotToView(circularView);
 
-        circularView.setOnClickListener(v -> GestureExecutor.execute(
-                context, config.tapAction, config.tapTileSpec,
-                config.toastEnabled, tileBridge::toggleQsTile));
+        final Handler tapHandler = new Handler(Looper.getMainLooper());
+        final Runnable[] pendingSingleTap = new Runnable[1];
+        final long[] lastTapTime = new long[1];
+        final int doubleTapWindowMs = Math.min(350, Math.max(220,
+                android.view.ViewConfiguration.getDoubleTapTimeout()));
+
+        circularView.setOnClickListener(v -> {
+            if (GestureConfig.ACTION_NONE.equals(config.doubleTapAction)) {
+                if (pendingSingleTap[0] != null) {
+                    tapHandler.removeCallbacks(pendingSingleTap[0]);
+                    pendingSingleTap[0] = null;
+                }
+                lastTapTime[0] = 0L;
+                GestureExecutor.execute(
+                        context, config.tapAction, config.tapTileSpec,
+                        config.toastEnabled, tileBridge::toggleQsTile);
+                return;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            if (pendingSingleTap[0] != null && (now - lastTapTime[0]) <= doubleTapWindowMs) {
+                tapHandler.removeCallbacks(pendingSingleTap[0]);
+                pendingSingleTap[0] = null;
+                lastTapTime[0] = 0L;
+                GestureExecutor.execute(
+                        context, config.doubleTapAction, config.doubleTapTileSpec,
+                        config.toastEnabled, tileBridge::toggleQsTile);
+                return;
+            }
+            if (pendingSingleTap[0] != null) {
+                tapHandler.removeCallbacks(pendingSingleTap[0]);
+            }
+            lastTapTime[0] = now;
+            pendingSingleTap[0] = () -> {
+                pendingSingleTap[0] = null;
+                lastTapTime[0] = 0L;
+                GestureExecutor.execute(
+                        context, config.tapAction, config.tapTileSpec,
+                        config.toastEnabled, tileBridge::toggleQsTile);
+            };
+            tapHandler.postDelayed(pendingSingleTap[0], doubleTapWindowMs);
+        });
 
         circularView.setOnLongClickListener(v -> {
+            if (pendingSingleTap[0] != null) {
+                tapHandler.removeCallbacks(pendingSingleTap[0]);
+                pendingSingleTap[0] = null;
+                lastTapTime[0] = 0L;
+            }
             if (GestureConfig.ACTION_NONE.equals(config.longAction)) return false;
             GestureExecutor.execute(
                     context, config.longAction, config.longTileSpec,
@@ -425,7 +748,129 @@ public final class CapsuleViewManager {
         return circularView;
     }
 
+    private static boolean isSameDisplay(View a, View b) {
+        if (a == null || b == null) return true;
+        android.view.Display da = a.getDisplay();
+        android.view.Display db = b.getDisplay();
+        if (da == null || db == null) return true;
+        return da.getDisplayId() == db.getDisplayId();
+    }
+
+    /**
+     * 检查同屏是否已有存活且挂在窗口树上的锁屏胶囊（防止 HyperOS / ColorOS 多容器同时挂载双锁屏胶囊）。
+     */
+    public boolean hasAttachedKeyguardCapsule(View anchor) {
+        for (CircularStatusView v : getActiveViewsSnapshot()) {
+            if (!KG_VIEW_TAG.equals(v.getTag())) continue;
+            if (!isSameDisplay(anchor, v)) continue;
+            if (v.getParent() instanceof ViewGroup && v.isAttachedToWindow()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 强制同屏全局仅保留唯一一个锁屏胶囊：移除 activeViews 中其他所有同屏 KG_VIEW_TAG 实例及其父容器挂载。
+     */
+    public void enforceSingleKeyguardCapsule(CircularStatusView keep) {
+        if (keep == null) return;
+        java.util.List<CircularStatusView> toRemove = new java.util.ArrayList<>();
+        synchronized (activeViews) {
+            java.util.Iterator<WeakReference<CircularStatusView>> it = activeViews.iterator();
+            while (it.hasNext()) {
+                CircularStatusView v = it.next().get();
+                if (v == null) {
+                    it.remove();
+                    continue;
+                }
+                if (v != keep && KG_VIEW_TAG.equals(v.getTag()) && isSameDisplay(keep, v)) {
+                    toRemove.add(v);
+                    it.remove();
+                }
+            }
+        }
+        for (CircularStatusView old : toRemove) {
+            android.view.ViewParent p = old.getParent();
+            if (p instanceof ViewGroup) {
+                try { ((ViewGroup) p).removeView(old); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static boolean isMiuiBatterySlotChild(View v) {
+        if (v == null || !(v.getParent() instanceof View)) return false;
+        return ((View) v.getParent()).getClass().getName().contains("MiuiStatusBatteryContainer");
+    }
+
+    private static boolean shareLocalHeaderAncestor(View a, View b) {
+        if (a == null || b == null) return false;
+        java.util.HashSet<View> ancestorsA = new java.util.HashSet<>();
+        android.view.ViewParent p = a.getParent();
+        int d = 0;
+        while (p instanceof View && d < 4) {
+            View pv = (View) p;
+            String cn = pv.getClass().getName();
+            if (cn.contains("ShadeWindowView") || cn.contains("NotificationPanel")
+                    || cn.contains("WindowRootView") || cn.contains("DecorView")) break;
+            ancestorsA.add(pv);
+            if (cn.contains("HeaderView") || cn.contains("ControlCenterStatusBar")
+                    || cn.contains("ControlCenterFakeStatusIcons")) break;
+            p = pv.getParent();
+            d++;
+        }
+        p = b.getParent();
+        d = 0;
+        while (p instanceof View && d < 4) {
+            View pv = (View) p;
+            if (ancestorsA.contains(pv)) return true;
+            String cn = pv.getClass().getName();
+            if (cn.contains("ShadeWindowView") || cn.contains("NotificationPanel")
+                    || cn.contains("WindowRootView") || cn.contains("DecorView")) break;
+            if (cn.contains("HeaderView") || cn.contains("ControlCenterStatusBar")
+                    || cn.contains("ControlCenterFakeStatusIcons")) break;
+            p = pv.getParent();
+            d++;
+        }
+        return false;
+    }
+
+    public void enforceNoDuplicateShadeCapsule(CircularStatusView keep) {
+        if (keep == null) return;
+        // HyperOS 3/4 的通知栏与控制中心各自拥有独立的 MiuiStatusBatteryContainer 槽位，绝不互相误拆
+        if (isMiuiBatterySlotChild(keep)) return;
+        java.util.List<CircularStatusView> toRemove = new java.util.ArrayList<>();
+        synchronized (activeViews) {
+            java.util.Iterator<WeakReference<CircularStatusView>> it = activeViews.iterator();
+            while (it.hasNext()) {
+                CircularStatusView v = it.next().get();
+                if (v == null) {
+                    it.remove();
+                    continue;
+                }
+                if (v != keep && SHADE_VIEW_TAG.equals(v.getTag()) && isSameDisplay(keep, v)
+                        && !isMiuiBatterySlotChild(v)) {
+                    if (shareLocalHeaderAncestor(keep, v)) {
+                        toRemove.add(v);
+                        it.remove();
+                    }
+                }
+            }
+        }
+        for (CircularStatusView old : toRemove) {
+            android.view.ViewParent p = old.getParent();
+            if (p instanceof ViewGroup) {
+                try { ((ViewGroup) p).removeView(old); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     public void registerAndBindView(Context context, CircularStatusView circularView) {
+        if (KG_VIEW_TAG.equals(circularView.getTag())) {
+            enforceSingleKeyguardCapsule(circularView);
+        } else if (SHADE_VIEW_TAG.equals(circularView.getTag())) {
+            enforceNoDuplicateShadeCapsule(circularView);
+        }
         synchronized (activeViews) {
             activeViews.removeIf(r -> r.get() == null);
             boolean exists = false;
