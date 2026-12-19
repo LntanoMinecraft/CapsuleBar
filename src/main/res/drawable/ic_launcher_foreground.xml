@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Flat horizontal pill capsule outline (centered inside 66dp safe zone) -->
+    <path
+        android:pathData="M42,38h24a16,16 0,0 1,0 32h-24a16,16 0,0 1,0 -32z"
+        android:strokeWidth="6.2"
+        android:strokeColor="#ECEFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Minimalist inner dot inside right half -->
+    <path
+        android:fillColor="#ECEFFF"
+        android:pathData="M65,48.5a5.5,5.5 0,1 1,0 11a5.5,5.5 0,1 1,0 -11z" />
+</vector>
