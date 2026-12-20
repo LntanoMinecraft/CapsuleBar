@@ -23,7 +23,7 @@
 ### 核心特性
 
 - **双形态自由切换**
-  - **经典胶囊（Classic Capsule）**：外圈电量进度条（支持充电波浪进度动画），自适应宽度，内部支持自由组合 2–6 项状态内容（网络/Wi-Fi/蜂窝制式、电量百分比、充电功率含双电芯开关、实时上下行网速含自动缩放、蓝牙、NFC、响铃/静音/震动、闹钟、定位、勿扰、热点、电池温度、飞行模式），上下边单卡/双卡 4G/5G 信号点阵并区分当前数据卡。
+  - **经典胶囊（Classic Capsule）**：外圈电量进度条（支持充电波浪进度动画），自适应宽度，内部支持自由组合 2–6 项状态内容（网络/Wi-Fi/蜂窝制式、电量百分比、充电功率含双电芯开关(功耗*2)、实时上下行网速含自动缩放、蓝牙、NFC、响铃/静音/震动、闹钟、定位、勿扰、热点、电池温度、飞行模式），上下边单卡/双卡 4G/5G 信号点阵并区分当前数据卡。
   - **圆环样式（Ring Style）**：顶部连通粗圆角电量进度环 + 底部宽开口弧形信号点阵（单卡单弧 / 双卡内外双弧），中央支持自定义显示图标或大号电量百分比，未在圆环内显示的原生状态栏图标自动释放还原。
 - **深度视觉与字体定制**
   - **4 种配色方案**：莫奈动态取色（跨色相）、Pixel 莫奈（绿/黄/红经典电量配色 + 莫奈快充强调色）、自定义色值（支持 6/8 位 HEX 与透明度滑块及高对比预设）、纯系统原色。
@@ -89,7 +89,7 @@ CapsuleBar 永久免费开源、无任何付费墙或功能解锁限制。如果
 ### Key Features
 
 - **Two Display Styles**
-  - **Classic Capsule**: Perimeter battery progress track (with optional wavy charging animation), adaptive width, 2–6 customizable interior slots (network/Wi-Fi/cellular generation, battery percentage, charging wattage with dual-cell toggle, stacked real-time network speed with auto-shrink, Bluetooth, NFC, ringer/mute/vibrate, alarm, location, DND, hotspot, battery temperature, airplane mode), plus single-SIM / dual-SIM 4G/5G signal dots highlighting the active data SIM.
+  - **Classic Capsule**: Perimeter battery progress track (with optional wavy charging animation), adaptive width, 2–6 customizable interior slots (network/Wi-Fi/cellular generation, battery percentage, charging wattage with dual-cell toggle(*2), stacked real-time network speed with auto-shrink, Bluetooth, NFC, ringer/mute/vibrate, alarm, location, DND, hotspot, battery temperature, airplane mode), plus single-SIM / dual-SIM 4G/5G signal dots highlighting the active data SIM.
   - **Ring Style**: Connected top battery arc with a wide bottom opening, centered icon or large battery percentage, curved bottom single/dual-SIM signal dots, and automatic restoration of native status bar icons not shown inside the ring.
 - **Visual & Typography Controls**
   - **4 Color Modes**: Monet Dynamic Color (cross-hue), Pixel Monet (classic green/yellow/red battery + Monet fast-charge accent), Custom Color (6/8-digit HEX, opacity slider, high-contrast presets), and System Tint (Off).
