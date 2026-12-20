@@ -1,18 +1,20 @@
 # CapsuleBar
 
 <p align="center">
-<strong>Android 状态栏聚合胶囊 & 圆环 Xposed 模块 · Modern Xposed API 101+</strong><br>
-<em>An all-in-one Android status bar capsule & ring Xposed module built on Modern Xposed API 101+ (libxposed)</em>
+  <strong>Android 状态栏聚合胶囊 & 圆环 Xposed 模块 · Modern Xposed API 101+</strong><br>
+  <em>An all-in-one Android status bar capsule & ring Xposed module built on Modern Xposed API 101+ (libxposed)</em>
 </p>
 
 <p align="center">
-<img alt="Version" src="https://www.google.com/search?q=https://img.shields.io/badge/version-v7.2-blue%3Fstyle%3Dflat-square">
-<img alt="Android" src="https://www.google.com/search?q=https://img.shields.io/badge/Android-12--17-green%3Fstyle%3Dflat-square">
-<img alt="Xposed API" src="https://www.google.com/search?q=https://img.shields.io/badge/Xposed-API%2520101%252B-purple%3Fstyle%3Dflat-square">
-<img alt="License" src="https://img.shields.io/badge/License-MIT-orange?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v7.2-blue?style=flat-square">
+  <img alt="Android" src="https://img.shields.io/badge/Android-12--17-green?style=flat-square">
+  <img alt="Xposed API" src="https://img.shields.io/badge/Xposed-API%20101%2B-purple?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-orange?style=flat-square">
 </p>
 
-[简体中文](https://www.google.com/search?q=%23%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87) | [English](https://www.google.com/search?q=%23english)
+[简体中文](#简体中文) | [English](#english)
+
+---
 
 ## 简体中文
 
@@ -20,75 +22,55 @@
 
 ### 核心特性
 
-* **双形态自由切换**
-
-  * **经典胶囊（Classic Capsule）**：外圈电量进度条（支持充电波浪进度动画），自适应宽度，内部支持自由组合 2–6 项状态内容（网络/Wi-Fi/蜂窝制式、电量百分比、充电功率含双电芯开关、实时上下行网速含自动缩放、蓝牙、NFC、响铃/静音/震动、闹钟、定位、勿扰、热点、电池温度、飞行模式），上下边单卡/双卡 4G/5G 信号点阵并区分当前数据卡。
-
-  * **圆环样式（Ring Style）**：顶部连通粗圆角电量进度环 + 底部宽开口弧形信号点阵（单卡单弧 / 双卡内外双弧），中央支持自定义显示图标或大号电量百分比，未在圆环内显示的原生状态栏图标自动释放还原。
-
-* **深度视觉与字体定制**
-
-  * **4 种配色方案**：莫奈动态取色（跨色相）、Pixel 莫奈（绿/黄/红经典电量配色 + 莫奈快充强调色）、自定义色值（支持 6/8 位 HEX 与透明度滑块及高对比预设）、纯系统原色。
-
-  * **原生字体同步与字重调节**：四级回退自动捕获当前 ROM 状态栏时钟字体，支持 `400–900` 字重滑块、整体缩放（`60%–150%`）、内部图标与文字缩放、X/Y 坐标微调及低亮度自动反色填充。
-
-  * **防烧屏微偏移**：`onDraw` 级极小幅度轨道微移（默认开启，可手动开关），兼顾 OLED 屏幕保护。
-
-* **快捷手势与磁贴联动**
-
-  * 支持对胶囊/圆环绑定单击、双击、长按、滑动手势，直接触发系统快捷操作或设备已有的任意下拉快捷磁贴（支持定位/GPS、锁屏、截屏等）。
-
-  * 支持自定义是否在锁屏状态栏与下拉控制中心顶栏显示，息屏显示（AOD）自动豁免。
-
-* **多系统与 Android 17 适配**
-
-  * 模块化分流架构，兼容 **Android 12–17**：
-
-    * **Pixel / 类原生 Android 16–17 Compose 状态栏**（`AospComposeFamily`，覆盖 12 类 `IconViewModel` 与动态 `getBlockedSlots`）
-
-    * **AOSP / LineageOS / Evolution X**（`AospViewFamily`）
-
-    * **ColorOS / OxygenOS / Realme UI**（`OplusFamily`）
-
-    * **Xiaomi HyperOS**（`HyperOsFamily`）与 **MIUI 13/14**（`MiuiFamily`）
-
-    * **vivo OriginOS**（`OriginOsFamily`）
+- **双形态自由切换**
+  - **经典胶囊（Classic Capsule）**：外圈电量进度条（支持充电波浪进度动画），自适应宽度，内部支持自由组合 2–6 项状态内容（网络/Wi-Fi/蜂窝制式、电量百分比、充电功率含双电芯开关、实时上下行网速含自动缩放、蓝牙、NFC、响铃/静音/震动、闹钟、定位、勿扰、热点、电池温度、飞行模式），上下边单卡/双卡 4G/5G 信号点阵并区分当前数据卡。
+  - **圆环样式（Ring Style）**：顶部连通粗圆角电量进度环 + 底部宽开口弧形信号点阵（单卡单弧 / 双卡内外双弧），中央支持自定义显示图标或大号电量百分比，未在圆环内显示的原生状态栏图标自动释放还原。
+- **深度视觉与字体定制**
+  - **4 种配色方案**：莫奈动态取色（跨色相）、Pixel 莫奈（绿/黄/红经典电量配色 + 莫奈快充强调色）、自定义色值（支持 6/8 位 HEX 与透明度滑块及高对比预设）、纯系统原色。
+  - **原生字体同步与字重调节**：四级回退自动捕获当前 ROM 状态栏时钟字体，支持 `400–900` 字重滑块、整体缩放（`60%–150%`）、内部图标与文字缩放、X/Y 坐标微调及低亮度自动反色填充。
+  - **防烧屏微偏移**：`onDraw` 级极小幅度轨道微移（默认开启，可手动开关），兼顾 OLED 屏幕保护。
+- **快捷手势与磁贴联动**
+  - 支持对胶囊/圆环绑定单击、双击、长按、滑动手势，直接触发系统快捷操作或设备已有的任意下拉快捷磁贴（支持定位/GPS、锁屏、截屏等）。
+  - 支持自定义是否在锁屏状态栏与下拉控制中心顶栏显示，息屏显示（AOD）自动豁免。
+- **多系统与 Android 17 适配**
+  - 模块化分流架构，兼容 **Android 12–17**：
+    - **Pixel / 类原生 Android 16–17 Compose 状态栏**（`AospComposeFamily`，覆盖 12 类 `IconViewModel` 与动态 `getBlockedSlots`）
+    - **AOSP / LineageOS / Evolution X**（`AospViewFamily`）
+    - **ColorOS / OxygenOS / Realme UI**（`OplusFamily`）
+    - **Xiaomi HyperOS**（`HyperOsFamily`）与 **MIUI 13/14**（`MiuiFamily`）
+    - **vivo OriginOS**（`OriginOsFamily`）
 
 ### 使用方法
 
 1. 安装 `CapsuleBar` APK，在 LSPosed 等支持 **Modern Xposed API 101+** 的框架中启用模块，作用域仅勾选 **系统界面（`com.android.systemui`）**。
-
 2. 打开 CapsuleBar 设置页，按需调整样式、显示项、配色、字重与快捷手势；点击右上角 **「重启 SystemUI」** 或重启设备使更改完整生效。
-
 3. 模块配置支持实时同步；如在设置中隐藏了桌面图标，仍可从 LSPosed 模块列表直接进入设置页。
 
 ### Termux 一键本地编译
 
 项目无需 Android Studio 或 Gradle，直接通过 `aapt2` + `javac` + `d8` 即可在手机 Termux 中秒级编译打包：
 
-```
+```bash
 cd /你的解压路径/CapsuleBar-src-v113-v7.2
 bash BUILD.sh
-
 ```
 
 ### 反馈与交流
 
-* **问题反馈 / 机型适配提交**：[Tally 反馈表单](https://tally.so/r/9N1BlK) 或直接提交 [GitHub Issues](https://www.google.com/search?q=https://github.com/MOUAJMD/CapsuleBar/issues)
-
-* **酷安动态**：`@C_AJMD_W`
+- **问题反馈 / 机型适配提交**：[Tally 反馈表单](https://tally.so/r/9N1BlK) 或直接提交 [GitHub Issues](https://github.com/MOUAJMD/CapsuleBar/issues)
+- **酷安动态**：`@C_AJMD_W`
 
 ### 开发者与贡献者
 
-* [**@MOUAJMD**](https://github.com/MOUAJMD)（酷安 `@C_AJMD_W`）
-
-* [**@uuuddddl**](https://github.com/uuuddddl) — Android 17 / Pixel Compose 适配与视觉优化
+- **[@MOUAJMD](https://github.com/MOUAJMD)**（酷安 `@C_AJMD_W`）— 项目作者与核心维护
+- **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS 适配维护
+- **[@LntanoMinecraft](https://github.com/LntanoMinecraft)**（Lntano N_Station）— Android 17 / Pixel 适配维护与视觉优化
 
 ### 自愿赞助
 
 CapsuleBar 永久免费开源、无任何付费墙或功能解锁限制。如果你喜欢这个项目，欢迎请作者喝一杯冰美式：
 
-* **爱发电**：<https://afdian.com/a/MOUAJMD>
+- **爱发电**：[https://afdian.com/a/MOUAJMD](https://afdian.com/a/MOUAJMD)
 
 ### 免责声明
 
@@ -96,7 +78,9 @@ CapsuleBar 永久免费开源、无任何付费墙或功能解锁限制。如果
 
 ### 开源协议
 
-本项目基于 [MIT License](https://www.google.com/search?q=LICENSE) 开源。
+本项目基于 [MIT License](LICENSE) 开源。
+
+---
 
 ## English
 
@@ -104,53 +88,40 @@ CapsuleBar 永久免费开源、无任何付费墙或功能解锁限制。如果
 
 ### Key Features
 
-* **Two Display Styles**
-
-  * **Classic Capsule**: Perimeter battery progress track (with optional wavy charging animation), adaptive width, 2–6 customizable interior slots (network/Wi-Fi/cellular generation, battery percentage, charging wattage with dual-cell toggle, stacked real-time network speed with auto-shrink, Bluetooth, NFC, ringer/mute/vibrate, alarm, location, DND, hotspot, battery temperature, airplane mode), plus single-SIM / dual-SIM 4G/5G signal dots highlighting the active data SIM.
-
-  * **Ring Style**: Connected top battery arc with a wide bottom opening, centered icon or large battery percentage, curved bottom single/dual-SIM signal dots, and automatic restoration of native status bar icons not shown inside the ring.
-
-* **Visual & Typography Controls**
-
-  * **4 Color Modes**: Monet Dynamic Color (cross-hue), Pixel Monet (classic green/yellow/red battery + Monet fast-charge accent), Custom Color (6/8-digit HEX, opacity slider, high-contrast presets), and System Tint (Off).
-
-  * **Dynamic Status Bar Font Capture**: 4-tier fallback capturing your ROM's native status bar clock font, combined with `400–900` font weight adjustment, overall scaling (`60%–150%`), inner icon/text scaling, X/Y fine offsets, and luminance-aware interior fill.
-
-  * **OLED Burn-in Protection**: Subtle orbital micro-shift at draw time (enabled by default).
-
-* **Quick Gestures & QS Tile Binding**
-
-  * Bind tap, double-tap, long-press, and swipe gestures directly to system actions or any live Quick Settings tile on your device.
-
-  * Independent visibility toggles for Lockscreen and Quick Settings Header, with automatic AOD exemption.
-
-* **Multi-ROM & Android 12–17 Support**
-
-  * Dedicated ROM families for **Pixel / Android 16–17 Compose Status Bar** (`AospComposeFamily`), **AOSP / LineageOS / Evolution X** (`AospViewFamily`), **ColorOS / OxygenOS / Realme UI** (`OplusFamily`), **Xiaomi HyperOS** (`HyperOsFamily`), **MIUI 13/14** (`MiuiFamily`), and **vivo OriginOS** (`OriginOsFamily`).
+- **Two Display Styles**
+  - **Classic Capsule**: Perimeter battery progress track (with optional wavy charging animation), adaptive width, 2–6 customizable interior slots (network/Wi-Fi/cellular generation, battery percentage, charging wattage with dual-cell toggle, stacked real-time network speed with auto-shrink, Bluetooth, NFC, ringer/mute/vibrate, alarm, location, DND, hotspot, battery temperature, airplane mode), plus single-SIM / dual-SIM 4G/5G signal dots highlighting the active data SIM.
+  - **Ring Style**: Connected top battery arc with a wide bottom opening, centered icon or large battery percentage, curved bottom single/dual-SIM signal dots, and automatic restoration of native status bar icons not shown inside the ring.
+- **Visual & Typography Controls**
+  - **4 Color Modes**: Monet Dynamic Color (cross-hue), Pixel Monet (classic green/yellow/red battery + Monet fast-charge accent), Custom Color (6/8-digit HEX, opacity slider, high-contrast presets), and System Tint (Off).
+  - **Dynamic Status Bar Font Capture**: 4-tier fallback capturing your ROM's native status bar clock font, combined with `400–900` font weight adjustment, overall scaling (`60%–150%`), inner icon/text scaling, X/Y fine offsets, and luminance-aware interior fill.
+  - **OLED Burn-in Protection**: Subtle orbital micro-shift at draw time (enabled by default).
+- **Quick Gestures & QS Tile Binding**
+  - Bind tap, double-tap, long-press, and swipe gestures directly to system actions or any live Quick Settings tile on your device.
+  - Independent visibility toggles for Lockscreen and Quick Settings Header, with automatic AOD exemption.
+- **Multi-ROM & Android 12–17 Support**
+  - Dedicated ROM families for **Pixel / Android 16–17 Compose Status Bar** (`AospComposeFamily`), **AOSP / LineageOS / Evolution X** (`AospViewFamily`), **ColorOS / OxygenOS / Realme UI** (`OplusFamily`), **Xiaomi HyperOS** (`HyperOsFamily`), **MIUI 13/14** (`MiuiFamily`), and **vivo OriginOS** (`OriginOsFamily`).
 
 ### Quick Start
 
 1. Install the `CapsuleBar` APK and enable it in LSPosed (or any **Modern Xposed API 101+** framework) with scope set to **System UI (`com.android.systemui`)**.
-
 2. Open CapsuleBar to configure style, slots, colors, typography, and gestures, then tap **Restart SystemUI** (or reboot).
 
 ### Building in Termux
 
 No Gradle or Android Studio required—build directly on-device with `aapt2`, `javac`, and `d8`:
 
-```
+```bash
 cd /path/to/CapsuleBar-src-v113-v7.2
 bash BUILD.sh
-
 ```
 
 ### Contributors & Support
 
-* **Authors & Contributors**: [@MOUAJMD](https://github.com/MOUAJMD) & [@uuuddddl](https://github.com/uuuddddl)
-
-* **Bug Reports & Device Feedback**: [Tally Feedback Form](https://tally.so/r/9N1BlK) / [GitHub Issues](https://www.google.com/search?q=https://github.com/MOUAJMD/CapsuleBar/issues)
-
-* **Voluntary Support**: CapsuleBar is 100% free and open-source with no paywalls. Voluntary tips are welcome on [Afdian](https://afdian.com/a/MOUAJMD).
+- **[@MOUAJMD](https://github.com/MOUAJMD)** — Project Author & Core Maintainer
+- **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS Maintainer
+- **[@LntanoMinecraft](https://github.com/LntanoMinecraft)** (Lntano N_Station) — Android 17 / Pixel Maintainer & Visual Polish
+- **Bug Reports & Device Feedback**: [Tally Feedback Form](https://tally.so/r/9N1BlK) / [GitHub Issues](https://github.com/MOUAJMD/CapsuleBar/issues)
+- **Voluntary Support**: CapsuleBar is 100% free and open-source with no paywalls. Voluntary tips are welcome on [Afdian](https://afdian.com/a/MOUAJMD).
 
 ### Disclaimer
 
@@ -158,4 +129,4 @@ System modification carries inherent risks. The authors only guarantee that no i
 
 ### License
 
-Licensed under the [MIT License](https://www.google.com/search?q=LICENSE).
+Licensed under the [MIT License](LICENSE).
