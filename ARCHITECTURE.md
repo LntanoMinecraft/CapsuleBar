@@ -15,7 +15,7 @@
   - `FamilyDetector`：按优先级探测 `ClassLoader` 特征类并选择派系。
   - `OplusFamily`：ColorOS / OxygenOS / RealmeUI。
   - `MiuiFamily`：MIUI / HyperOS。
-  - `OriginOsFamily`：vivo / iQOO OriginOS。
+  - `OriginOsFamily`：vivo / iQOO OriginOS 空壳（待填入类名）。
   - `AospComposeFamily` + `ComposeBridge`：Android 17+ Compose 状态栏/锁屏/顶栏。
   - `AospViewFamily`：类原生 View 兜底派系（EvoX / LineageOS / crDroid 等）。
 
