@@ -77,8 +77,16 @@ public final class GestureConfig {
 
     // 颜色模式
     public static final String COLOR_MODE_MONET = "monet";
+    public static final String COLOR_MODE_PIXEL_MONET = "pixel_monet";
     public static final String COLOR_MODE_CUSTOM = "custom";
     public static final String COLOR_MODE_OFF = "off";
+
+    // 圆环形态
+    public static final String RING_SHAPE_OPEN = "open";
+    public static final String RING_SHAPE_ROUND = "round";
+
+    // 默认字体字重（400–900）
+    public static final int DEFAULT_FONT_WEIGHT = 500;
 
     public static final int DEFAULT_CAPSULE_FILL_ALPHA = 30;
     public static final int DEFAULT_CAPSULE_MAX_ITEMS = 5;
@@ -253,6 +261,10 @@ public final class GestureConfig {
     public boolean capsuleSeparatorDot = true;
     public boolean shadeGlideAnim = true;
     public boolean dualCellBattery = false;
+    public boolean singleDataSim = false;
+    public int contentScalePercent = 100;
+    public int fontWeight = DEFAULT_FONT_WEIGHT;
+    public String ringShapeMode = RING_SHAPE_OPEN;
 
     public static String getActionLabel(String action) {
         if (action == null) return ACTION_LABELS[0];
@@ -441,6 +453,8 @@ public final class GestureConfig {
     public static int clampOffsetX(int v) { return Math.max(-36, Math.min(36, v)); }
     public static int clampOffsetY(int v) { return Math.max(-12, Math.min(12, v)); }
     public static int clampScale(int v) { return Math.max(60, Math.min(150, v)); }
+    public static int clampContentScale(int v) { return Math.max(60, Math.min(150, v)); }
+    public static int clampFontWeight(int v) { return Math.max(400, Math.min(900, v)); }
     public static int clampInnerGap(int v) { return Math.max(-8, Math.min(8, v)); }
     public static int clampFillAlpha(int v) { return Math.max(0, Math.min(100, v)); }
     public static int clampMaxItems(int v) { return Math.max(MIN_CAPSULE_ITEMS, Math.min(MAX_CAPSULE_ITEMS_LIMIT, v)); }

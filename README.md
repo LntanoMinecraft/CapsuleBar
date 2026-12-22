@@ -65,6 +65,7 @@ bash BUILD.sh
 - **[@MOUAJMD](https://github.com/MOUAJMD)**（酷安 `@C_AJMD_W`）— 项目作者与核心维护
 - **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS 适配维护
 - **[@LntanoMinecraft](https://github.com/LntanoMinecraft)**（Lntano N_Station）— Android 17 / Pixel 适配维护与视觉优化
+- **[@xbebhxx3](https://github.com/xbebhxx3)** — HyperOS 适配维护
 
 ### 自愿赞助
 
@@ -120,6 +121,7 @@ bash BUILD.sh
 - **[@MOUAJMD](https://github.com/MOUAJMD)** — Project Author & Core Maintainer
 - **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS Maintainer
 - **[@LntanoMinecraft](https://github.com/LntanoMinecraft)** (Lntano N_Station) — Android 17 / Pixel Maintainer & Visual Polish
+- **[@xbebhxx3](https://github.com/xbebhxx3)** — HyperOS Maintainer
 - **Bug Reports & Device Feedback**: [Tally Feedback Form](https://tally.so/r/9N1BlK) / [GitHub Issues](https://github.com/MOUAJMD/CapsuleBar/issues)
 - **Voluntary Support**: CapsuleBar is 100% free and open-source with no paywalls. Voluntary tips are welcome on [Afdian](https://afdian.com/a/MOUAJMD).
 

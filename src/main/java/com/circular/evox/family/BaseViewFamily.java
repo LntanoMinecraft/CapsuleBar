@@ -342,8 +342,8 @@ public abstract class BaseViewFamily implements RomFamily {
             });
         }
 
-        // AOSP 16+ UnifiedBatteryViewBinder.bind
-        Class<?> unifiedBatBinder = HookBridge.findClassIfExists(
+        // AOSP 16+ UnifiedBatteryViewBinder.bind（Android 17 Compose 派系直接跳过，避免误伤 Compose 宿主）
+        Class<?> unifiedBatBinder = AospComposeFamily.isActive ? null : HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.pipeline.battery.ui.binder.UnifiedBatteryViewBinder", cl);
         if (unifiedBatBinder != null) {
             ctx.recordHit("battery");

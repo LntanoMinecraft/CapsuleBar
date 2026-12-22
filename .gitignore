@@ -1,0 +1,9 @@
+# 编译产物
+build/
+*.apk
+*.apk.idsig
+*.idsig
+# 密钥与本地配置
+*.keystore
+*.jks
+local.properties
