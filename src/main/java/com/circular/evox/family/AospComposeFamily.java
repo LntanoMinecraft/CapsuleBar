@@ -12,6 +12,8 @@ import com.circular.evox.HookBridge;
  */
 public final class AospComposeFamily extends BaseViewFamily {
 
+    public static volatile boolean isActive = false;
+
     private static final String[] STRICT_COMPOSE_CLASSES = new String[]{
             "com.android.systemui.keyguard.ui.composable.elements.StatusBarElementProviderKt",
             "com.android.systemui.shade.ui.composable.ShadeHeaderKt",
@@ -53,7 +55,14 @@ public final class AospComposeFamily extends BaseViewFamily {
 
     @Override
     public HookDescriptor buildDescriptor() {
+        isActive = true;
         return HookDescriptor.createAospBaseline();
+    }
+
+    @Override
+    protected void hookStatusBarContainers(ClassLoader cl, HookContext ctx) {
+        // Android 17 Compose 状态栏跳过旧版 PhoneStatusBarView / KeyguardStatusBarView 容器钩子，
+        // 避免 purgeNativeChildrenRecursive 误将 Compose 电池宿主容器置为 GONE/0x0
     }
 
     @Override
@@ -93,10 +102,12 @@ public final class AospComposeFamily extends BaseViewFamily {
                     if (args != null && args.length > 0 && args[0] instanceof android.view.ViewGroup) {
                         final android.view.ViewGroup rootVg = (android.view.ViewGroup) args[0];
                         ctx.viewManager.loadSysuiCacheIfNeeded(rootVg.getContext());
-                        rootVg.postDelayed(() -> {
-                            if (ctx.viewManager.isComposeHomeSlotMounted()) return;
-                            ctx.mountHelper.attachToComposeRoot(rootVg);
-                        }, 300);
+                        if (!isActive) {
+                            rootVg.postDelayed(() -> {
+                                if (ctx.viewManager.isComposeHomeSlotMounted()) return;
+                                ctx.mountHelper.attachToComposeRoot(rootVg);
+                            }, 300);
+                        }
                     }
                 }
             });
@@ -219,12 +230,23 @@ public final class AospComposeFamily extends BaseViewFamily {
             }
         }
 
-        String[] composeIconVms = new String[]{
-                "com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.WifiIconViewModel",
-                "com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel",
-                "com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.MobileSystemStatusIconsViewModel"
+        String[][] composeIconVms = new String[][]{
+                {"com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.WifiIconViewModel", "wifi"},
+                {"com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel", "vpn"},
+                {"com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.MobileSystemStatusIconsViewModel", "mobile"},
+                {"com.android.systemui.statusbar.systemstatusicons.bluetooth.ui.viewmodel.BluetoothIconViewModel", "bluetooth"},
+                {"com.android.systemui.statusbar.systemstatusicons.headset.ui.viewmodel.HeadsetIconViewModel", "headset"},
+                {"com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.NextAlarmIconViewModel", "alarm_clock"},
+                {"com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel", "airplane"},
+                {"com.android.systemui.statusbar.systemstatusicons.hotspot.ui.viewmodel.HotspotIconViewModel", "hotspot"},
+                {"com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.MuteIconViewModel", "mute"},
+                {"com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.VibrateIconViewModel", "vibrate"},
+                {"com.android.systemui.statusbar.systemstatusicons.zen.ui.viewmodel.ZenModeIconViewModel", "zen"},
+                {"com.android.systemui.statusbar.systemstatusicons.external.ui.viewmodel.ExternalIconViewModel", ""}
         };
-        for (String vmName : composeIconVms) {
+        for (String[] entry : composeIconVms) {
+            final String vmName = entry[0];
+            final String fallbackSlot = entry[1];
             Class<?> vmCls = HookBridge.findClassIfExists(vmName, cl);
             if (vmCls != null) {
                 ctx.recordHit("compose");
@@ -235,8 +257,20 @@ public final class AospComposeFamily extends BaseViewFamily {
                                 && !ctx.viewManager.getConfig().showOnLockscreen) {
                             return;
                         }
-                        if (Boolean.TRUE.equals(inHomeStatusIcons.get())
-                                || Boolean.TRUE.equals(inStatusBarCompose.get())) {
+                        if (!isActive && !Boolean.TRUE.equals(inHomeStatusIcons.get())
+                                && !Boolean.TRUE.equals(inStatusBarCompose.get())) {
+                            return;
+                        }
+                        String slot = fallbackSlot;
+                        if (cb.thisObject != null) {
+                            try {
+                                Object s = cb.thisObject.getClass().getMethod("getSlotName").invoke(cb.thisObject);
+                                if (s instanceof String && !((String) s).isEmpty()) {
+                                    slot = (String) s;
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                        if (slot != null && !slot.isEmpty() && ctx.mountHelper.isTargetHiddenSlot(slot)) {
                             cb.returnAndSkip(Boolean.FALSE);
                         }
                     }
@@ -255,24 +289,42 @@ public final class AospComposeFamily extends BaseViewFamily {
             HookBridge.hookAllMethods(sysIconsVm, "getBlockedSlots", new HookBridge.HookCallback() {
                 @Override
                 protected void after(HookBridge.HookParam cb) {
-                    if (!Boolean.TRUE.equals(inStatusBarCompose.get())) return;
+                    if (!isActive && !Boolean.TRUE.equals(inStatusBarCompose.get())) return;
+                    if (Boolean.TRUE.equals(inKeyguardStatusBarCompose.get())
+                            && !ctx.viewManager.getConfig().showOnLockscreen) {
+                        return;
+                    }
                     java.util.Set<String> merged = new java.util.HashSet<>();
                     if (cb.result instanceof java.util.Collection<?>) {
                         for (Object o : (java.util.Collection<?>) cb.result) {
                             if (o instanceof String) merged.add((String) o);
                         }
                     }
-                    merged.add("wifi");
+                    if (ctx.mountHelper.isTargetHiddenSlot("wifi")) merged.add("wifi");
                     merged.add("mobile");
                     merged.add("vpn");
                     merged.add("nosim");
+                    String[] optionalSlots = new String[]{
+                            "bluetooth", "bluetooth_handsfree_battery", "headset",
+                            "alarm_clock", "airplane", "hotspot",
+                            "mute", "vibrate", "volume", "zen", "nfc", "location"
+                    };
+                    for (String optSlot : optionalSlots) {
+                        if (ctx.mountHelper.isTargetHiddenSlot(optSlot)) {
+                            merged.add(optSlot);
+                        }
+                    }
                     cb.result = merged;
                 }
             });
             HookBridge.hookAllMethods(sysIconsVm, "getSlotNames", new HookBridge.HookCallback() {
                 @Override
                 protected void after(HookBridge.HookParam cb) {
-                    if (!Boolean.TRUE.equals(inStatusBarCompose.get())) return;
+                    if (!isActive && !Boolean.TRUE.equals(inStatusBarCompose.get())) return;
+                    if (Boolean.TRUE.equals(inKeyguardStatusBarCompose.get())
+                            && !ctx.viewManager.getConfig().showOnLockscreen) {
+                        return;
+                    }
                     if (cb.result instanceof java.util.List<?>) {
                         java.util.List<String> filtered = new java.util.ArrayList<>();
                         for (Object o : (java.util.List<?>) cb.result) {

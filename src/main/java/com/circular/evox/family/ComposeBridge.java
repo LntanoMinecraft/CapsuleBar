@@ -115,6 +115,37 @@ public final class ComposeBridge {
         return null;
     }
 
+    private Integer resolveTintFromIsAreaDark(Object isAreaDark, String slotTag) {
+        if (isAreaDark == null) return null;
+        try {
+            android.graphics.Rect rect = ctx.viewManager.getSlotBoundsRect(slotTag);
+            Method m = isAreaDark.getClass().getMethod("isDarkTheme", android.graphics.Rect.class);
+            Object darkObj = m.invoke(isAreaDark, rect);
+            if (darkObj instanceof Boolean) {
+                return ((Boolean) darkObj) ? Color.WHITE : Color.BLACK;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private Integer resolveShadeAreaDarkTint(Object shadeVm) {
+        if (shadeVm == null) return null;
+        try {
+            Object delegate = HookBridge.getObjectField(shadeVm, "isShadeAreaDark$delegate");
+            Object stateObj = delegate;
+            if (delegate != null) {
+                Object inner = HookBridge.getObjectField(delegate, "$internalState");
+                if (inner != null) stateObj = inner;
+            }
+            if (stateObj != null) {
+                Method getVal = stateObj.getClass().getMethod("getValue");
+                Object areaDark = getVal.invoke(stateObj);
+                return resolveTintFromIsAreaDark(areaDark, CapsuleViewManager.SHADE_VIEW_TAG);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     public void updateKeyguardTintFromArgs(Object[] args) {
         if (function0InvokeMethod == null || args == null) return;
         for (Object a : args) {
@@ -122,7 +153,13 @@ public final class ComposeBridge {
                 try {
                     Object res = function0InvokeMethod.invoke(a);
                     if (res instanceof Boolean) {
-                        ctx.viewManager.setLastKeyguardTint(((Boolean) res) ? Color.BLACK : Color.WHITE);
+                        ctx.viewManager.updateKeyguardTint(((Boolean) res) ? Color.BLACK : Color.WHITE);
+                        return;
+                    }
+                    Integer areaTint = resolveTintFromIsAreaDark(res, CapsuleViewManager.KG_VIEW_TAG);
+                    if (areaTint != null) {
+                        ctx.viewManager.updateKeyguardTint(areaTint);
+                        return;
                     }
                 } catch (Throwable ignored) {}
             }
@@ -137,6 +174,12 @@ public final class ComposeBridge {
                     Object res = function0InvokeMethod.invoke(a);
                     if (res instanceof Boolean) {
                         ctx.viewManager.updateHomeTint(((Boolean) res) ? Color.BLACK : Color.WHITE);
+                        return;
+                    }
+                    Integer areaTint = resolveTintFromIsAreaDark(res, CapsuleViewManager.HOME_VIEW_TAG);
+                    if (areaTint != null) {
+                        ctx.viewManager.updateHomeTint(areaTint);
+                        return;
                     }
                 } catch (Throwable ignored) {}
             }
@@ -145,13 +188,30 @@ public final class ComposeBridge {
 
     public void updateShadeTintFromArgs(Object[] args) {
         if (args == null) return;
+        boolean isTransparentHeader = false;
+        Integer longTint = null;
         for (Object a : args) {
+            if (a == null) continue;
+            String cn = a.getClass().getName();
+            if (cn.contains("ChipHighlightModel$Transparent")) {
+                isTransparentHeader = true;
+            }
             if (a instanceof Long) {
                 long cv = (Long) a;
                 if (cv != 0L) {
-                    ctx.viewManager.setLastShadeTint((int) (cv >>> 32));
+                    int argb = (int) (cv >>> 32);
+                    if (Color.alpha(argb) > 0) {
+                        longTint = argb;
+                    }
                 }
             }
+        }
+        Integer areaTint = (args.length > 0) ? resolveShadeAreaDarkTint(args[0]) : null;
+        Integer resolved = isTransparentHeader
+                ? (areaTint != null ? areaTint : longTint)
+                : (longTint != null ? longTint : areaTint);
+        if (resolved != null) {
+            ctx.viewManager.updateShadeTint(resolved);
         }
     }
 

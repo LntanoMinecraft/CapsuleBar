@@ -135,6 +135,31 @@ public final class CapsuleViewManager {
         return lastIconTint;
     }
 
+    /**
+     * 返回指定槽位胶囊当前在屏幕上的可视区域，供 Compose 状态栏面积反色判断使用。
+     * 未挂载对应槽位时回退为整个显示区域。
+     */
+    public android.graphics.Rect getSlotBoundsRect(String tag) {
+        android.graphics.Rect rect = new android.graphics.Rect();
+        for (CircularStatusView v : getActiveViewsSnapshot()) {
+            if (v == null) continue;
+            if (tag != null ? tag.equals(v.getTag()) : v == getPrimaryView()) {
+                if (v.getGlobalVisibleRect(rect) && !rect.isEmpty()) {
+                    return rect;
+                }
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                int w = v.getWidth();
+                int h = v.getHeight();
+                if (w > 0 && h > 0) {
+                    rect.set(loc[0], loc[1], loc[0] + w, loc[1] + h);
+                    return rect;
+                }
+            }
+        }
+        return rect;
+    }
+
     public void setLastKeyguardTint(int tint) {
         this.lastKeyguardTint = tint;
     }
@@ -148,6 +173,17 @@ public final class CapsuleViewManager {
         for (CircularStatusView v : getActiveViewsSnapshot()) {
             Object tag = v.getTag();
             if (KG_VIEW_TAG.equals(tag) || SHADE_VIEW_TAG.equals(tag)) continue;
+            if (v.tintColor != tint) {
+                v.tintColor = tint;
+                v.postInvalidate();
+            }
+        }
+    }
+
+    public void updateKeyguardTint(int tint) {
+        this.lastKeyguardTint = tint;
+        for (CircularStatusView v : getActiveViewsSnapshot()) {
+            if (!KG_VIEW_TAG.equals(v.getTag())) continue;
             if (v.tintColor != tint) {
                 v.tintColor = tint;
                 v.postInvalidate();

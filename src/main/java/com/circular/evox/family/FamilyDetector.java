@@ -17,6 +17,8 @@ public final class FamilyDetector {
         // 1. 厂商特化派系（优先匹配）
         register(new OplusFamily());
         register(new HyperOsFamily());
+        register(new OneUiFamily());
+        register(new NubiaFamily());
         register(new MiuiFamily());
         register(new OriginOsFamily()); // 空壳预留，填入特征类后自动激活
 

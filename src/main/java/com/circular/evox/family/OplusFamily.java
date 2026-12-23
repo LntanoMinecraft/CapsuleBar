@@ -1,6 +1,7 @@
 package com.circular.evox.family;
 
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -15,6 +16,7 @@ import com.circular.evox.core.ViewMountHelper;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -62,11 +64,13 @@ public final class OplusFamily extends BaseViewFamily {
         return HookDescriptor.createAospBaseline()
                 .addSignalWifiClasses(
                         "com.oplus.systemui.statusbar.phone.signal.widget.OplusModernStatusBarWifiView",
-                        "com.oplus.systemui.statusbar.phone.signal.widget.OplusModernStatusBarMobileView"
+                        "com.oplus.systemui.statusbar.phone.signal.widget.OplusModernStatusBarMobileView",
+                        "com.oplus.systemui.statusbar.pipeline.shared.ui.view.OplusSingleBindableStatusBarComposeIconView"
                 )
                 .addSignalClassKeywords(
                         "OplusModernStatusBarWifiView",
-                        "OplusModernStatusBarMobileView"
+                        "OplusModernStatusBarMobileView",
+                        "OplusSingleBindableStatusBarComposeIconView"
                 )
                 .addStatusIconClasses(
                         "com.oplus.systemui.statusbar.widget.StatIconView"
@@ -100,7 +104,10 @@ public final class OplusFamily extends BaseViewFamily {
 
     @Override
     protected List<RomPatch> getPatches() {
-        return Collections.singletonList(new OplusSplitShadeHeaderPatch());
+        return Arrays.asList(
+                new OplusSplitShadeHeaderPatch(),
+                new OplusCapsuleTouchPatch()
+        );
     }
 
     /**
@@ -639,6 +646,74 @@ public final class OplusFamily extends BaseViewFamily {
                     }
                 }
             } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * ColorOS 流体云胶囊容器 (CapsulePluginContainer) 触摸穿透补丁：
+     * 当流体云覆盖层与 CapsuleBar 主状态栏胶囊在同一窗口且发生点击命中时，
+     * 主动放行 ACTION_DOWN，避免流体云拦截导致胶囊手势无响应。
+     */
+    private static final class OplusCapsuleTouchPatch implements RomPatch {
+
+        private static final String CAPSULE_CONTAINER =
+                "com.oplus.systemui.statusbar.seeding.CapsulePluginContainer";
+
+        @Override
+        public String getName() {
+            return "OplusCapsuleTouchPatch";
+        }
+
+        @Override
+        public boolean matches(ClassLoader cl) {
+            return HookBridge.findClassIfExists(CAPSULE_CONTAINER, cl) != null;
+        }
+
+        @Override
+        public void apply(ClassLoader cl, HookContext ctx) {
+            final Class<?> containerCls = HookBridge.findClassIfExists(CAPSULE_CONTAINER, cl);
+            if (containerCls == null) return;
+
+            Class<?> hookTarget = ViewGroup.class;
+            try {
+                containerCls.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+                hookTarget = containerCls;
+            } catch (Throwable ignored) {}
+
+            HookBridge.hookAllMethods(hookTarget, "dispatchTouchEvent", new HookBridge.HookCallback() {
+                @Override
+                protected void before(HookBridge.HookParam cb) {
+                    if (!containerCls.isInstance(cb.thisObject)) return;
+                    if (cb.args == null || cb.args.length == 0 || !(cb.args[0] instanceof MotionEvent)) return;
+                    MotionEvent ev = (MotionEvent) cb.args[0];
+                    if (ev.getActionMasked() != MotionEvent.ACTION_DOWN) return;
+                    if (!(cb.thisObject instanceof View)) return;
+
+                    View container = (View) cb.thisObject;
+                    View containerRoot = container.getRootView();
+                    if (containerRoot == null) return;
+
+                    float rawX = ev.getRawX();
+                    float rawY = ev.getRawY();
+                    int[] loc = new int[2];
+                    for (CircularStatusView cap : ctx.viewManager.getActiveViewsSnapshot()) {
+                        if (cap == null || !CapsuleViewManager.HOME_VIEW_TAG.equals(cap.getTag())) continue;
+                        if (!cap.hasGestureActive || !cap.isShown() || !cap.isEnabled() || cap.getAlpha() <= 0.01f) {
+                            continue;
+                        }
+                        if (cap.getRootView() != containerRoot) continue;
+                        int w = cap.getWidth();
+                        int h = cap.getHeight();
+                        if (w <= 0 || h <= 0) continue;
+                        cap.getLocationOnScreen(loc);
+                        if (rawX >= loc[0] && rawX <= loc[0] + w
+                                && rawY >= loc[1] && rawY <= loc[1] + h) {
+                            cb.returnAndSkip(false);
+                            return;
+                        }
+                    }
+                }
+            });
         }
     }
 }

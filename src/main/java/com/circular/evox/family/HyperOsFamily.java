@@ -50,7 +50,7 @@ public final class HyperOsFamily extends BaseViewFamily {
 
     @Override
     public HookDescriptor buildDescriptor() {
-        return HookDescriptor.createAospBaseline()
+        return HyperOsPluginHeaderAdapter.augmentDescriptor(HookDescriptor.createAospBaseline()
                 .addIconContainerClasses(
                         "com.android.systemui.statusbar.views.MiuiStatusIconContainer",
                         BAT_CONTAINER
@@ -95,7 +95,7 @@ public final class HyperOsFamily extends BaseViewFamily {
                         "control_center",
                         "notification_header",
                         "miui_header"
-                );
+                ));
     }
 
     @Override
@@ -105,6 +105,7 @@ public final class HyperOsFamily extends BaseViewFamily {
 
     @Override
     protected void hookExtraOverlay(ClassLoader cl, HookContext ctx) {
+        HyperOsPluginHeaderAdapter.install(cl, ctx);
         Class<?> miuiBat = HookBridge.findClassIfExists(
                 "com.android.systemui.statusbar.views.MiuiBatteryMeterView", cl);
         if (miuiBat != null) {
@@ -298,8 +299,18 @@ public final class HyperOsFamily extends BaseViewFamily {
                         setField(batContainer, "mBattery", cv);
                     }
                     setField(batContainer, "mIsHideBattery", Boolean.FALSE);
-                    if (isHome && cv.getVisibility() != View.VISIBLE && !ctx.viewManager.isKeyguardShowing()) {
-                        cv.setVisibility(View.VISIBLE);
+                    if (isHome) {
+                        if (batContainer.getVisibility() != View.VISIBLE
+                                && batContainer.getChildCount() > 0) {
+                            batContainer.setVisibility(View.VISIBLE);
+                        }
+                        if (cv.getVisibility() != View.VISIBLE
+                                && !ctx.viewManager.isKeyguardShowing()) {
+                            cv.setVisibility(View.VISIBLE);
+                        }
+                        if (cv.getAlpha() < 0.99f) {
+                            cv.setAlpha(1f);
+                        }
                     }
                     if (isHome) {
                         if (sbRoot != null) {
@@ -349,6 +360,10 @@ public final class HyperOsFamily extends BaseViewFamily {
                 batContainer.addView(cv, mlp);
                 boolean swapped = setField(batContainer, "mBattery", cv);
                 setField(batContainer, "mIsHideBattery", Boolean.FALSE);
+                if (isHome && batContainer.getVisibility() != View.VISIBLE
+                        && batContainer.getChildCount() > 0) {
+                    batContainer.setVisibility(View.VISIBLE);
+                }
                 batContainer.requestLayout();
 
                 HookBridge.log("CapsuleBar HYPER4-BATTERY-SLOT attached tag=" + viewTag
