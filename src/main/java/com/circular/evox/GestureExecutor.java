@@ -116,30 +116,46 @@ public final class GestureExecutor {
         TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
         if (tm == null) return "无法访问移动网络服务";
 
+        int subId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
         try {
-            Method getDef = SubscriptionManager.class.getMethod("getDefaultDataSubscriptionId");
-            int subId = (Integer) getDef.invoke(null);
-            if (subId > 0) {
+            subId = SubscriptionManager.getDefaultDataSubscriptionId();
+            if (SubscriptionManager.isValidSubscriptionId(subId)) {
                 tm = tm.createForSubscriptionId(subId);
             }
-        } catch (Throwable ignored) {}
-
-        boolean enabled = false;
-        try {
-            enabled = (Boolean) TelephonyManager.class.getMethod("isDataEnabled").invoke(tm);
         } catch (Throwable t) {
-            try {
-                enabled = Settings.Global.getInt(context.getContentResolver(), "mobile_data", 0) != 0;
-            } catch (Throwable ignored) {}
+            HookBridge.log("CapsuleBar mobile_data subId fail: " + t);
         }
+
+        // DATA_ENABLED_REASON_USER = 0（@SystemApi，反射调用以兼容公开 SDK 编译）
+        final int reasonUser = 0;
+        boolean enabled = false;
+        boolean readOk = false;
+        try {
+            Method m = TelephonyManager.class.getMethod("isDataEnabledForReason", int.class);
+            enabled = (Boolean) m.invoke(tm, reasonUser);
+            readOk = true;
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar mobile_data isDataEnabledForReason fail (subId=" + subId + "): " + t);
+        }
+        if (!readOk) {
+            try {
+                enabled = (Boolean) TelephonyManager.class.getMethod("isDataEnabled").invoke(tm);
+                readOk = true;
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar mobile_data isDataEnabled fail (subId=" + subId + "): " + t);
+            }
+        }
+        if (!readOk) return "无法读取移动数据状态";
 
         boolean target = !enabled;
         boolean ok = false;
         try {
             Method m = TelephonyManager.class.getMethod("setDataEnabledForReason", int.class, boolean.class);
-            m.invoke(tm, 0, target);
+            m.invoke(tm, reasonUser, target);
             ok = true;
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            HookBridge.log("CapsuleBar mobile_data setDataEnabledForReason fail (subId=" + subId + "): " + t);
+        }
 
         if (!ok) {
             try {
@@ -147,7 +163,7 @@ public final class GestureExecutor {
                 m.invoke(tm, target);
                 ok = true;
             } catch (Throwable t) {
-                HookBridge.log("CapsuleBar mobile_data fail: " + t);
+                HookBridge.log("CapsuleBar mobile_data setDataEnabled fail (subId=" + subId + "): " + t);
             }
         }
         return ok ? (target ? "移动数据已开启" : "移动数据已关闭") : "切换移动数据失败";

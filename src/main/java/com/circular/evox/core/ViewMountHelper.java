@@ -1,6 +1,7 @@
 package com.circular.evox.core;
 
 import android.content.Context;
+import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,6 +35,14 @@ public final class ViewMountHelper {
 
     private static final int AREA_FLAG_QS = 1;
     private static final int AREA_FLAG_KG = 2;
+    private static final int AREA_FLAG_AOD = 4;
+
+    private static final String[] AOD_CLASS_KEYWORDS = new String[]{
+            "aod", "doze", "ambient", "screenoff", "alwayson", "panoramicaod"
+    };
+    private static final String[] AOD_ID_KEYWORDS = new String[]{
+            "aod", "doze", "ambient", "screen_off", "always_on"
+    };
 
     /** 反射负缓存哨兵（ConcurrentHashMap 不允许 null 值） */
     private static final Object REFLECT_MISS = new Object();
@@ -50,6 +59,63 @@ public final class ViewMountHelper {
     private final ConcurrentHashMap<Class<?>, Object> notifFieldCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Class<?>, Object> slotGetterCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Class<?>, Object> slotFieldCache = new ConcurrentHashMap<>();
+
+    private static final class SavedSlotState {
+        final String slot;
+        final int width;
+        final int height;
+        final int leftMargin;
+        final int topMargin;
+        final int rightMargin;
+        final int bottomMargin;
+        final int marginStart;
+        final int marginEnd;
+        final boolean hasMarginLp;
+        final int padL, padT, padR, padB;
+        final int visibility;
+        final Drawable drawable;
+
+        SavedSlotState(View v, String slot) {
+            this.slot = slot;
+            this.padL = v.getPaddingLeft();
+            this.padT = v.getPaddingTop();
+            this.padR = v.getPaddingRight();
+            this.padB = v.getPaddingBottom();
+            this.visibility = v.getVisibility();
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null) {
+                this.width = lp.width;
+                this.height = lp.height;
+                if (lp instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                    this.hasMarginLp = true;
+                    this.leftMargin = mlp.leftMargin;
+                    this.topMargin = mlp.topMargin;
+                    this.rightMargin = mlp.rightMargin;
+                    this.bottomMargin = mlp.bottomMargin;
+                    this.marginStart = mlp.getMarginStart();
+                    this.marginEnd = mlp.getMarginEnd();
+                } else {
+                    this.hasMarginLp = false;
+                    this.leftMargin = this.topMargin = this.rightMargin = this.bottomMargin = 0;
+                    this.marginStart = this.marginEnd = 0;
+                }
+            } else {
+                this.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                this.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                this.hasMarginLp = false;
+                this.leftMargin = this.topMargin = this.rightMargin = this.bottomMargin = 0;
+                this.marginStart = this.marginEnd = 0;
+            }
+            Drawable d = null;
+            if (v instanceof ImageView) {
+                try { d = ((ImageView) v).getDrawable(); } catch (Throwable ignored) {}
+            }
+            this.drawable = d;
+        }
+    }
+
+    private final WeakHashMap<View, SavedSlotState> trackedOptionalSlots = new WeakHashMap<>();
 
     public ViewMountHelper(CapsuleViewManager viewManager, HookDescriptor descriptor) {
         this.viewManager = viewManager;
@@ -162,6 +228,7 @@ public final class ViewMountHelper {
 
         int kind = classifyViewClass(v.getClass());
         if (kind == KIND_NONE) {
+            if (com.circular.evox.family.AospComposeFamily.isActive) return 0;
             int id = v.getId();
             if (id == View.NO_ID || id <= 0 || !isBatteryIdCached(v, id)) {
                 return 0;
@@ -178,6 +245,7 @@ public final class ViewMountHelper {
             return 0;
         }
         // KIND_COMPOSE
+        if (com.circular.evox.family.AospComposeFamily.isActive) return 0;
         return isBatteryRelatedView(v) ? 1 : 0;
     }
 
@@ -203,6 +271,13 @@ public final class ViewMountHelper {
                 break;
             }
         }
+        String lowerCn = cn.toLowerCase(Locale.US);
+        for (String kw : AOD_CLASS_KEYWORDS) {
+            if (lowerCn.contains(kw)) {
+                flags |= AREA_FLAG_AOD;
+                break;
+            }
+        }
         classAreaFlagsCache.put(cls, flags);
         return flags;
     }
@@ -224,6 +299,13 @@ public final class ViewMountHelper {
             for (String kw : desc.keyguardIdKeywords) {
                 if (name.contains(kw)) {
                     flags |= AREA_FLAG_KG;
+                    break;
+                }
+            }
+            String lowerName = name.toLowerCase(Locale.US);
+            for (String kw : AOD_ID_KEYWORDS) {
+                if (lowerName.contains(kw)) {
+                    flags |= AREA_FLAG_AOD;
                     break;
                 }
             }
@@ -254,7 +336,7 @@ public final class ViewMountHelper {
             if (id != View.NO_ID && id > 0) {
                 flags |= getResIdAreaFlags(p, id);
             }
-            if (flags == (AREA_FLAG_QS | AREA_FLAG_KG)) break;
+            if (flags == (AREA_FLAG_QS | AREA_FLAG_KG | AREA_FLAG_AOD)) break;
             ViewParent parent = p.getParent();
             if (parent instanceof View) p = (View) parent;
             else break;
@@ -287,6 +369,10 @@ public final class ViewMountHelper {
         }
         GestureConfig cfg = viewManager.getConfig();
         int flags = resolveViewAreaFlags(v);
+        // 息屏显示（AOD / Doze / 全景息屏）视图始终豁免，避免隐藏息屏电量图标
+        if ((flags & AREA_FLAG_AOD) != 0) {
+            return true;
+        }
         if ((flags & AREA_FLAG_QS) != 0) {
             return !cfg.showOnQsHeader;
         }
@@ -296,12 +382,22 @@ public final class ViewMountHelper {
         return false;
     }
 
+    public boolean isWifiSignalView(View v) {
+        if (v == null) return false;
+        String cn = v.getClass().getName().toLowerCase(Locale.US);
+        return cn.contains("wifi") && !cn.contains("mobile");
+    }
+
     public boolean isSignalOrWifiView(Object obj) {
         if (!(obj instanceof View)) return false;
         View v = (View) obj;
         if (CapsuleViewManager.isOurCapsuleView(v)) return false;
         if (classifyViewClass(v.getClass()) != KIND_SIGNAL) return false;
-        return !isExemptArea(v);
+        if (isExemptArea(v)) return false;
+        if (isWifiSignalView(v) && !isSlotEnabledInCapsule(com.circular.evox.GestureConfig.SLOT_NET)) {
+            return false;
+        }
+        return true;
     }
 
     public boolean isBatteryRelatedView(View v) {
@@ -318,6 +414,7 @@ public final class ViewMountHelper {
             return !isExemptArea(v);
         }
         if (kind == KIND_NONE || kind == KIND_COMPOSE) {
+            if (com.circular.evox.family.AospComposeFamily.isActive) return false;
             int id = v.getId();
             if (id != View.NO_ID && id > 0 && isBatteryIdCached(v, id)) {
                 return !isExemptArea(v);
@@ -508,11 +605,80 @@ public final class ViewMountHelper {
     }
 
     public void killSlotIcon(View child, String slot) {
+        if (child == null) return;
+        if (slot != null && !slot.isEmpty()) {
+            synchronized (trackedOptionalSlots) {
+                if (!trackedOptionalSlots.containsKey(child)) {
+                    trackedOptionalSlots.put(child, new SavedSlotState(child, slot));
+                }
+            }
+        }
         if (child instanceof ImageView) {
             try { ((ImageView) child).setImageDrawable(null); }
             catch (Throwable ignored) {}
         }
         collapseHiddenView(child);
+    }
+
+    private void restoreTrackedSlotView(View v, SavedSlotState saved) {
+        if (v == null || saved == null) return;
+        try {
+            v.setPadding(saved.padL, saved.padT, saved.padR, saved.padB);
+        } catch (Throwable ignored) {}
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp != null && !lp.getClass().getName().contains("ConstraintLayout")) {
+            lp.width = saved.width;
+            lp.height = saved.height;
+            if (saved.hasMarginLp && lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                mlp.leftMargin = saved.leftMargin;
+                mlp.topMargin = saved.topMargin;
+                mlp.rightMargin = saved.rightMargin;
+                mlp.bottomMargin = saved.bottomMargin;
+                mlp.setMarginStart(saved.marginStart);
+                mlp.setMarginEnd(saved.marginEnd);
+            }
+            try { v.setLayoutParams(lp); } catch (Throwable ignored) {}
+        }
+        if (v instanceof ImageView && saved.drawable != null) {
+            try {
+                ImageView iv = (ImageView) v;
+                if (iv.getDrawable() == null) {
+                    iv.setImageDrawable(saved.drawable);
+                }
+            } catch (Throwable ignored) {}
+        }
+        try {
+            v.setVisibility(saved.visibility == View.GONE ? View.GONE : View.VISIBLE);
+            v.requestLayout();
+            ViewParent p = v.getParent();
+            if (p != null) p.requestLayout();
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 切换模式（如胶囊 <-> 圆环）或修改显示项后，同步所有已接管的可选原生图标：
+     * 当前模式未显示的项目立即恢复显示，当前模式已接管的项目保持折叠隐藏。
+     */
+    public void syncOptionalSlotVisibility() {
+        java.util.List<java.util.Map.Entry<View, SavedSlotState>> snapshot;
+        synchronized (trackedOptionalSlots) {
+            if (trackedOptionalSlots.isEmpty()) return;
+            snapshot = new java.util.ArrayList<>(trackedOptionalSlots.entrySet());
+        }
+        for (java.util.Map.Entry<View, SavedSlotState> entry : snapshot) {
+            final View v = entry.getKey();
+            final SavedSlotState saved = entry.getValue();
+            if (v == null || saved == null) continue;
+            final boolean shouldHide = isTargetHiddenSlot(saved.slot) && !isExemptArea(v);
+            v.post(() -> {
+                if (shouldHide) {
+                    killSlotIcon(v, saved.slot);
+                } else {
+                    restoreTrackedSlotView(v, saved);
+                }
+            });
+        }
     }
 
     private Object getSlotGetterCached(Class<?> cls) {
@@ -574,6 +740,7 @@ public final class ViewMountHelper {
     }
 
     public void enforceHiddenBatteryView(View bv) {
+        if (android.os.Build.VERSION.SDK_INT >= 37 && com.circular.evox.family.AospComposeFamily.isActive) return;
         if (bv == null || CapsuleViewManager.isOurCapsuleView(bv) || viewManager.isComposeHostView(bv)) return;
         if (viewManager.isComposeHomeSlotMounted() && !isInsideKeyguardHeader(bv) && !isInsideQuickStatusBar(bv)) {
             if (findExistingCapsuleView(bv) != null) {
@@ -597,6 +764,7 @@ public final class ViewMountHelper {
     }
 
     public void hideKeyguardNativeBattery(View kgView) {
+        if (android.os.Build.VERSION.SDK_INT >= 37 && com.circular.evox.family.AospComposeFamily.isActive) return;
         if (kgView == null || !viewManager.getConfig().showOnLockscreen) return;
         HookDescriptor desc = descriptor;
         for (String fn : desc.keyguardBatteryFieldNames) {
@@ -649,6 +817,8 @@ public final class ViewMountHelper {
             if (isBatteryRelatedView(child) || isSignalOrWifiView(child) || isHiddenSlotIcon(child)) {
                 if (isHiddenSlotIcon(child)) {
                     killSlotIcon(child, readStatIconSlot(child));
+                } else if (isWifiSignalView(child)) {
+                    killSlotIcon(child, "wifi");
                 } else {
                     if (isBatteryRelatedView(child)) {
                         child.setAlpha(0f);

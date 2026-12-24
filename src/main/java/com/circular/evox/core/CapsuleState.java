@@ -144,14 +144,22 @@ public final class CapsuleState {
 
     private int resolveGlobalDataSlot() {
         try {
+            int activeSub = SubscriptionManager.getActiveDataSubscriptionId();
+            if (SubscriptionManager.isValidSubscriptionId(activeSub)) {
+                int slot = SubscriptionManager.getSlotIndex(activeSub);
+                if (slot == 0 || slot == 1) return slot;
+            }
+        } catch (Throwable ignored) {}
+        try {
             int defSub = SubscriptionManager.getDefaultDataSubscriptionId();
-            if (defSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            if (SubscriptionManager.isValidSubscriptionId(defSub)) {
                 int slot = SubscriptionManager.getSlotIndex(defSub);
                 if (slot == 0 || slot == 1) return slot;
             }
         } catch (Throwable ignored) {}
         if (snapSim1Level >= 0 && snapSim2Level < 0) return 0;
         if (snapSim2Level >= 0 && snapSim1Level < 0) return 1;
+        if (snapSim1Level < 0 && snapSim2Level < 0) return -1;
         return 0;
     }
 
@@ -185,18 +193,82 @@ public final class CapsuleState {
         }
     }
 
+    private static long readSysfsLong(String path) {
+        java.io.BufferedReader br = null;
+        try {
+            br = new java.io.BufferedReader(new java.io.FileReader(path));
+            String line = br.readLine();
+            if (line != null) {
+                return Long.parseLong(line.trim());
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (br != null) {
+                try { br.close(); } catch (Throwable ignored) {}
+            }
+        }
+        return Long.MIN_VALUE;
+    }
+
+    private static int normalizeVoltageMv(long rawV) {
+        if (rawV <= 0 || rawV == Long.MIN_VALUE) return 0;
+        if (rawV > 100000L) return (int) (rawV / 1000L);
+        if (rawV < 100L) return (int) (rawV * 1000L);
+        return (int) rawV;
+    }
+
+    private static float normalizeCurrentMa(long rawCurrent) {
+        if (rawCurrent == Long.MIN_VALUE || rawCurrent == Integer.MIN_VALUE || rawCurrent == 0L) return 0f;
+        float absCurrent = Math.abs((float) rawCurrent);
+        // Android spec is uA; some OEM HALs / kernels report mA
+        return (absCurrent > 15000f) ? (absCurrent / 1000f) : absCurrent;
+    }
+
+    private static float readCurrentMaWithFallback(Context ctx) {
+        if (ctx != null) {
+            try {
+                BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+                if (bm != null) {
+                    int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                    float ma = normalizeCurrentMa(now);
+                    if (ma > 1f) return ma;
+                    int avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                    ma = normalizeCurrentMa(avg);
+                    if (ma > 1f) return ma;
+                }
+            } catch (Throwable ignored) {}
+        }
+        for (String p : new String[]{
+                "/sys/class/power_supply/battery/current_now",
+                "/sys/class/power_supply/bms/current_now",
+                "/sys/class/power_supply/battery/current_avg"
+        }) {
+            float ma = normalizeCurrentMa(readSysfsLong(p));
+            if (ma > 1f) return ma;
+        }
+        return 0f;
+    }
+
+    private static int resolveVoltageMvWithFallback(int intentVoltage) {
+        int mv = normalizeVoltageMv(intentVoltage);
+        if (mv >= 2500 && mv <= 20000) return mv;
+        for (String p : new String[]{
+                "/sys/class/power_supply/battery/voltage_now",
+                "/sys/class/power_supply/bms/voltage_now"
+        }) {
+            mv = normalizeVoltageMv(readSysfsLong(p));
+            if (mv >= 2500 && mv <= 20000) return mv;
+        }
+        return 0;
+    }
+
     private float readBatteryPowerWatts(Context ctx, Intent batteryIntent) {
         if (ctx == null || batteryIntent == null) return 0f;
         try {
-            int voltageMv = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
+            int voltageMv = resolveVoltageMvWithFallback(batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0));
             if (voltageMv <= 0) return 0f;
-            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
-            if (bm == null) return 0f;
-            int rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-            if (rawCurrent == Integer.MIN_VALUE || rawCurrent == 0) return 0f;
-            float absCurrent = Math.abs((float) rawCurrent);
-            // Normalize uA vs mA (Android spec is uA, some OEM HALs report mA)
-            float currentMa = (absCurrent > 20000f) ? (absCurrent / 1000f) : absCurrent;
+            float currentMa = readCurrentMaWithFallback(ctx);
+            if (currentMa <= 0f) return 0f;
             float watts = (currentMa * voltageMv) / 1_000_000f;
             if (dualCellBattery) watts *= 2f;
             return (watts > 0.05f && watts < 360f) ? watts : 0f;
@@ -205,18 +277,14 @@ public final class CapsuleState {
         }
     }
 
-
     private float readLivePowerWatts(Context ctx) {
-        if (ctx == null || lastVoltageMv <= 0) return snapPowerWatts;
+        if (ctx == null) return snapPowerWatts;
         try {
-            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
-            if (bm == null) return snapPowerWatts;
-            int rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-            if (rawCurrent == Integer.MIN_VALUE || rawCurrent == 0) return snapPowerWatts;
-            float absCurrent = Math.abs((float) rawCurrent);
-            // Android API 21+ spec is uA; some legacy kernels return mA (< 15000 when charging/heavy load)
-            float currentMa = (absCurrent > 15000f) ? (absCurrent / 1000f) : absCurrent;
-            float watts = (currentMa * lastVoltageMv) / 1_000_000f;
+            int voltageMv = resolveVoltageMvWithFallback(lastVoltageMv);
+            if (voltageMv <= 0) return snapPowerWatts;
+            float currentMa = readCurrentMaWithFallback(ctx);
+            if (currentMa <= 0f) return snapPowerWatts;
+            float watts = (currentMa * voltageMv) / 1_000_000f;
             if (dualCellBattery) watts *= 2f;
             return (watts > 0.05f && watts < 360f) ? watts : snapPowerWatts;
         } catch (Throwable ignored) {
@@ -251,6 +319,26 @@ public final class CapsuleState {
             } catch (Throwable ignored) {}
         }
         return true;
+    }
+
+    /**
+     * 跨厂商 Wi-Fi 信号格数归一化到 0..4（修复 OriginOS 等系统 getMaxSignalLevel() != 4 导致满格映射异常）。
+     */
+    private static int normalizeWifiLevel(WifiManager wm, int rssi) {
+        if (wm == null) return 4;
+        try {
+            int raw = wm.calculateSignalLevel(rssi);
+            int maxLvl = 4;
+            try {
+                maxLvl = wm.getMaxSignalLevel();
+            } catch (Throwable ignored) {}
+            if (maxLvl > 0 && maxLvl != 4) {
+                raw = Math.round(raw * 4f / Math.max(1, maxLvl));
+            }
+            return Math.max(0, Math.min(4, raw));
+        } catch (Throwable ignored) {
+            return 4;
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -339,7 +427,7 @@ public final class CapsuleState {
             WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
             final Set<Network> activeWifiNets = Collections.synchronizedSet(new HashSet<>());
             final int[] wifiLvl = {4};
-            final boolean[] cellUp = {false};
+            final Set<Network> activeCellNets = Collections.synchronizedSet(new HashSet<>());
 
             final Runnable applyNetIcon = () -> {
                 boolean wifiEnabled = true;
@@ -347,7 +435,7 @@ public final class CapsuleState {
                     try { wifiEnabled = wm.isWifiEnabled(); } catch (Throwable ignored) {}
                 }
                 boolean onWifi = wifiEnabled && !activeWifiNets.isEmpty();
-                boolean onCell = cellUp[0];
+                boolean onCell = !activeCellNets.isEmpty();
                 boolean decidedByDefault = false;
                 if (cm != null) {
                     try {
@@ -372,7 +460,7 @@ public final class CapsuleState {
                                         } catch (Throwable ignored) {}
                                     }
                                     if (rssi != SignalStrength.INVALID && rssi > -127 && wm != null) {
-                                        wifiLvl[0] = wm.calculateSignalLevel(rssi);
+                                        wifiLvl[0] = normalizeWifiLevel(wm, rssi);
                                     } else if (wifiLvl[0] <= 0) {
                                         wifiLvl[0] = 4;
                                     }
@@ -380,7 +468,7 @@ public final class CapsuleState {
                                     // 明确处于蜂窝数据路由时，同步置 onCell=true，避免 cellReq 回调漏触发导致误显示 Wi-Fi 未连接
                                     onWifi = false;
                                     onCell = true;
-                                    cellUp[0] = true;
+                                    if (defNet != null) activeCellNets.add(defNet);
                                     decidedByDefault = true;
                                 }
                             }
@@ -388,7 +476,7 @@ public final class CapsuleState {
                     } catch (Throwable ignored) {}
                 }
                 if (!decidedByDefault) {
-                    onCell = !onWifi && cellUp[0];
+                    onCell = !onWifi && !activeCellNets.isEmpty();
                 }
                 int lvl = onWifi ? Math.max(1, wifiLvl[0]) : 0;
                 snapWifiConn = onWifi;
@@ -431,7 +519,7 @@ public final class CapsuleState {
                             } catch (Throwable ignored) {}
                         }
                         wifiLvl[0] = (rssi != SignalStrength.INVALID && rssi > -127 && wm != null)
-                                ? wm.calculateSignalLevel(rssi) : 4;
+                                ? normalizeWifiLevel(wm, rssi) : 4;
                     } else {
                         activeWifiNets.remove(network);
                     }
@@ -463,23 +551,27 @@ public final class CapsuleState {
                 }, new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION));
             } catch (Throwable ignored) {}
 
-            NetworkRequest cellReq = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
-            cm.registerNetworkCallback(cellReq, new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    cellUp[0] = true;
-                    snapDataSlot = resolveGlobalDataSlot();
-                    applyNetIcon.run();
-                }
+            try {
+                NetworkRequest cellReq = new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
+                cm.registerNetworkCallback(cellReq, new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(Network network) {
+                        activeCellNets.add(network);
+                        snapDataSlot = resolveGlobalDataSlot();
+                        applyNetIcon.run();
+                    }
 
-                @Override
-                public void onLost(Network network) {
-                    cellUp[0] = false;
-                    applyNetIcon.run();
-                }
-            });
+                    @Override
+                    public void onLost(Network network) {
+                        activeCellNets.remove(network);
+                        applyNetIcon.run();
+                    }
+                });
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar cell-listener FAIL: " + t);
+            }
 
             try {
                 cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
@@ -499,7 +591,9 @@ public final class CapsuleState {
                         mainHandler.postDelayed(applyNetIcon, 150);
                     }
                 });
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar defaultNet-listener FAIL: " + t);
+            }
             applyNetIcon.run();
 
             // 2.5 蓝牙、NFC 与响铃模式监听（供自定义胶囊/圆环显示项使用）
@@ -861,13 +955,30 @@ public final class CapsuleState {
                 }
             });
 
+            try {
+                tm.registerTelephonyCallback(context.getMainExecutor(), new ActiveDataCallback());
+            } catch (Throwable t) {
+                HookBridge.log("CapsuleBar ActiveDataCallback FAIL: " + t);
+            }
+
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
             filter.addAction("android.intent.action.SIM_STATE_CHANGED");
+            filter.addAction("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED");
             context.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context ctx, Intent intent) {
-                    mainHandler.postDelayed(() -> refreshSubscriptions(), 300);
+                    String act = intent != null ? intent.getAction() : null;
+                    if ("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED".equals(act)) {
+                        snapDataSlot = resolveGlobalDataSlot();
+                        syncSnapshotToAllActiveViews();
+                        mainHandler.postDelayed(() -> {
+                            snapDataSlot = resolveGlobalDataSlot();
+                            syncSnapshotToAllActiveViews();
+                        }, 300);
+                    } else {
+                        mainHandler.postDelayed(() -> refreshSubscriptions(), 300);
+                    }
                 }
             }, filter);
         }
@@ -898,6 +1009,7 @@ public final class CapsuleState {
                 snapSim2Is5G = false;
                 snapSim1Roam = false;
                 snapSim2Roam = false;
+                snapDataSlot = -1;
                 syncSnapshotToAllActiveViews();
                 return;
             }
@@ -912,6 +1024,7 @@ public final class CapsuleState {
             snapSim2Level = hasSlot1 ? 0 : -1;
             if (!hasSlot0) { snapSim1Is5G = false; snapSim1Roam = false; }
             if (!hasSlot1) { snapSim2Is5G = false; snapSim2Roam = false; }
+            snapDataSlot = resolveGlobalDataSlot();
             syncSnapshotToAllActiveViews();
 
             for (int i = 0; i < subs.size(); i++) {
@@ -930,8 +1043,19 @@ public final class CapsuleState {
                 try {
                     subTm.registerTelephonyCallback(context.getMainExecutor(), cb);
                     activeBindings.add(new ActiveSubBinding(subTm, cb));
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) {
+                    HookBridge.log("CapsuleBar registerTelephonyCallback FAIL (slot=" + realSlot + "): " + t);
+                }
             }
+        }
+    }
+
+    private final class ActiveDataCallback extends TelephonyCallback
+            implements TelephonyCallback.ActiveDataSubscriptionIdListener {
+        @Override
+        public void onActiveDataSubscriptionIdChanged(int subId) {
+            snapDataSlot = resolveGlobalDataSlot();
+            syncSnapshotToAllActiveViews();
         }
     }
 

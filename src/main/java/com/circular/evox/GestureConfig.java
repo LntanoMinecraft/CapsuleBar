@@ -65,11 +65,24 @@ public final class GestureConfig {
     public static final String KEY_CAPSULE_SEPARATOR_DOT = "capsule_separator_dot";
     public static final String KEY_SHADE_GLIDE_ANIM = "shade_glide_anim";
     public static final String KEY_DUAL_CELL_BATTERY = "dual_cell_battery";
+    public static final String KEY_SINGLE_DATA_SIM = "single_data_sim";
+    public static final String KEY_CONTENT_SCALE_PCT = "content_scale_pct";
+    public static final String KEY_FONT_WEIGHT = "font_weight";
+    public static final String KEY_RING_SHAPE_MODE = "ring_shape_mode";
     public static final String KEY_HIDE_LAUNCHER_ICON = "hide_launcher_icon";
+    public static final String KEY_SHOW_WIFI_ICON = "show_wifi_icon";
+    public static final String KEY_SHOW_SIGNAL_DOTS = "show_signal_dots";
+    public static final String KEY_NO_SIM_BOTTOM_BATTERY = "no_sim_bottom_battery";
+    public static final String KEY_CHRISTMAS_SNOW_BADGE = "christmas_snow_badge";
 
     // 样式常量
     public static final String STYLE_CAPSULE = "capsule";
     public static final String STYLE_RING = "ring";
+
+    // 圆环造型模式
+    public static final String RING_SHAPE_OPEN = "open";
+    public static final String RING_SHAPE_ROUND = "round";
+    public static final int DEFAULT_FONT_WEIGHT = 700;
 
     // 蜂窝数据显示模式
     public static final String CELL_DISPLAY_ICON = "icon";
@@ -80,13 +93,6 @@ public final class GestureConfig {
     public static final String COLOR_MODE_PIXEL_MONET = "pixel_monet";
     public static final String COLOR_MODE_CUSTOM = "custom";
     public static final String COLOR_MODE_OFF = "off";
-
-    // 圆环形态
-    public static final String RING_SHAPE_OPEN = "open";
-    public static final String RING_SHAPE_ROUND = "round";
-
-    // 默认字体字重（400–900）
-    public static final int DEFAULT_FONT_WEIGHT = 500;
 
     public static final int DEFAULT_CAPSULE_FILL_ALPHA = 30;
     public static final int DEFAULT_CAPSULE_MAX_ITEMS = 5;
@@ -265,6 +271,10 @@ public final class GestureConfig {
     public int contentScalePercent = 100;
     public int fontWeight = DEFAULT_FONT_WEIGHT;
     public String ringShapeMode = RING_SHAPE_OPEN;
+    public boolean showWifiIcon = true;
+    public boolean showSignalDots = true;
+    public boolean noSimBottomBattery = false;
+    public boolean christmasSnowBadge = false;
 
     public static String getActionLabel(String action) {
         if (action == null) return ACTION_LABELS[0];
@@ -404,6 +414,14 @@ public final class GestureConfig {
         if (intent.hasExtra(KEY_CAPSULE_SEPARATOR_DOT)) capsuleSeparatorDot = intent.getBooleanExtra(KEY_CAPSULE_SEPARATOR_DOT, true);
         if (intent.hasExtra(KEY_SHADE_GLIDE_ANIM)) shadeGlideAnim = intent.getBooleanExtra(KEY_SHADE_GLIDE_ANIM, true);
         if (intent.hasExtra(KEY_DUAL_CELL_BATTERY)) dualCellBattery = intent.getBooleanExtra(KEY_DUAL_CELL_BATTERY, false);
+        if (intent.hasExtra(KEY_SINGLE_DATA_SIM)) singleDataSim = intent.getBooleanExtra(KEY_SINGLE_DATA_SIM, false);
+        if (intent.hasExtra(KEY_CONTENT_SCALE_PCT)) contentScalePercent = clampContentScale(intent.getIntExtra(KEY_CONTENT_SCALE_PCT, 100));
+        if (intent.hasExtra(KEY_FONT_WEIGHT)) fontWeight = clampFontWeight(intent.getIntExtra(KEY_FONT_WEIGHT, DEFAULT_FONT_WEIGHT));
+        if (intent.hasExtra(KEY_RING_SHAPE_MODE)) ringShapeMode = nonNull(intent.getStringExtra(KEY_RING_SHAPE_MODE), RING_SHAPE_OPEN);
+        if (intent.hasExtra(KEY_SHOW_WIFI_ICON)) showWifiIcon = intent.getBooleanExtra(KEY_SHOW_WIFI_ICON, true);
+        if (intent.hasExtra(KEY_SHOW_SIGNAL_DOTS)) showSignalDots = intent.getBooleanExtra(KEY_SHOW_SIGNAL_DOTS, true);
+        if (intent.hasExtra(KEY_NO_SIM_BOTTOM_BATTERY)) noSimBottomBattery = intent.getBooleanExtra(KEY_NO_SIM_BOTTOM_BATTERY, false);
+        if (intent.hasExtra(KEY_CHRISTMAS_SNOW_BADGE)) christmasSnowBadge = intent.getBooleanExtra(KEY_CHRISTMAS_SNOW_BADGE, false);
     }
 
     public void writeToIntent(Intent intent) {
@@ -447,14 +465,22 @@ public final class GestureConfig {
         intent.putExtra(KEY_CAPSULE_SEPARATOR_DOT, capsuleSeparatorDot);
         intent.putExtra(KEY_SHADE_GLIDE_ANIM, shadeGlideAnim);
         intent.putExtra(KEY_DUAL_CELL_BATTERY, dualCellBattery);
+        intent.putExtra(KEY_SINGLE_DATA_SIM, singleDataSim);
+        intent.putExtra(KEY_CONTENT_SCALE_PCT, clampContentScale(contentScalePercent));
+        intent.putExtra(KEY_FONT_WEIGHT, clampFontWeight(fontWeight));
+        intent.putExtra(KEY_RING_SHAPE_MODE, ringShapeMode);
+        intent.putExtra(KEY_SHOW_WIFI_ICON, showWifiIcon);
+        intent.putExtra(KEY_SHOW_SIGNAL_DOTS, showSignalDots);
+        intent.putExtra(KEY_NO_SIM_BOTTOM_BATTERY, noSimBottomBattery);
+        intent.putExtra(KEY_CHRISTMAS_SNOW_BADGE, christmasSnowBadge);
     }
 
     public static int clampThreshold(int v) { return Math.max(0, Math.min(50, v)); }
     public static int clampOffsetX(int v) { return Math.max(-36, Math.min(36, v)); }
     public static int clampOffsetY(int v) { return Math.max(-12, Math.min(12, v)); }
     public static int clampScale(int v) { return Math.max(60, Math.min(150, v)); }
-    public static int clampContentScale(int v) { return Math.max(60, Math.min(150, v)); }
-    public static int clampFontWeight(int v) { return Math.max(400, Math.min(900, v)); }
+    public static int clampContentScale(int v) { return Math.max(70, Math.min(130, v)); }
+    public static int clampFontWeight(int v) { return Math.max(400, Math.min(900, ((v + 50) / 100) * 100)); }
     public static int clampInnerGap(int v) { return Math.max(-8, Math.min(8, v)); }
     public static int clampFillAlpha(int v) { return Math.max(0, Math.min(100, v)); }
     public static int clampMaxItems(int v) { return Math.max(MIN_CAPSULE_ITEMS, Math.min(MAX_CAPSULE_ITEMS_LIMIT, v)); }

@@ -20,7 +20,8 @@ public final class FamilyDetector {
         register(new OneUiFamily());
         register(new NubiaFamily());
         register(new MiuiFamily());
-        register(new OriginOsFamily()); // 空壳预留，填入特征类后自动激活
+        register(new FlymeFamily());
+        register(new OriginOsFamily());
 
         // 2. Android 17+ Compose 派系
         register(new AospComposeFamily());

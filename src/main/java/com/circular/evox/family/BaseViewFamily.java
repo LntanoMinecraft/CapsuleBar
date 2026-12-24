@@ -1,8 +1,12 @@
 package com.circular.evox.family;
 
 import android.os.Bundle;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import com.circular.evox.HookBridge;
 import com.circular.evox.core.CapsuleViewManager;
@@ -562,6 +566,7 @@ public abstract class BaseViewFamily implements RomFamily {
                                     if (ViewMountHelper.findExistingCapsuleView(kgView) == null) {
                                         mount.tryAttachToRoot(kgView, false);
                                     }
+                                    syncKeyguardTintFromView(kgView, null, vm);
                                 });
                                 kgView.postDelayed(() -> {
                                     if (vm.getConfig().showOnLockscreen) {
@@ -589,6 +594,7 @@ public abstract class BaseViewFamily implements RomFamily {
                                             if (ViewMountHelper.findExistingCapsuleView(v) == null) {
                                                 mount.tryAttachToRoot(v, false);
                                             }
+                                            syncKeyguardTintFromView(v, null, vm);
                                         });
                                     }
                                 }
@@ -611,10 +617,24 @@ public abstract class BaseViewFamily implements RomFamily {
                             if (ViewMountHelper.findExistingCapsuleView(kgView) == null) {
                                 mount.tryAttachToRoot(kgView, false);
                             }
+                            syncKeyguardTintFromView(kgView, null, vm);
                         }
                     }
                 }
             });
+            for (String tintMethod : new String[]{"onThemeChanged", "updateIconsAndTextColors", "onOverlayChanged"}) {
+                if (hasDeclaredMethod(kgSbClass, tintMethod)) {
+                    HookBridge.hookAllMethods(kgSbClass, tintMethod, new HookBridge.HookCallback() {
+                        @Override
+                        protected void after(HookBridge.HookParam cb) {
+                            if (cb.thisObject instanceof View) {
+                                Object mgr = (cb.args != null && cb.args.length > 0) ? cb.args[0] : null;
+                                syncKeyguardTintFromView((View) cb.thisObject, mgr, vm);
+                            }
+                        }
+                    });
+                }
+            }
         }
 
         // 4. 锁屏状态栏 Controller
@@ -636,18 +656,117 @@ public abstract class BaseViewFamily implements RomFamily {
                                 if (batCompose != null) mount.enforceHiddenBatteryView(batCompose);
                                 mount.hideKeyguardNativeBattery(kgView);
                                 mount.tryAttachToRoot(kgView, false);
+                                Object mgr = HookBridge.getObjectField(cb.thisObject, "mTintedIconManager");
+                                syncKeyguardTintFromView(kgView, mgr, vm);
                             });
                             kgView.postDelayed(() -> {
                                 if (vm.getConfig().showOnLockscreen) {
                                     mount.hideKeyguardNativeBattery(kgView);
                                     mount.tryAttachToRoot(kgView, false);
+                                    Object mgr = HookBridge.getObjectField(cb.thisObject, "mTintedIconManager");
+                                    syncKeyguardTintFromView(kgView, mgr, vm);
                                 }
                             }, 350);
                         }
                     }
                 }
             });
+            for (String ctrlMethod : new String[]{"onThemeChanged", "updateViewState"}) {
+                if (hasDeclaredMethod(kgCtrlClass, ctrlMethod)) {
+                    HookBridge.hookAllMethods(kgCtrlClass, ctrlMethod, new HookBridge.HookCallback() {
+                        @Override
+                        protected void after(HookBridge.HookParam cb) {
+                            Object mv = HookBridge.getObjectField(cb.thisObject, "mView");
+                            Object mgr = HookBridge.getObjectField(cb.thisObject, "mTintedIconManager");
+                            if (mv instanceof View) {
+                                syncKeyguardTintFromView((View) mv, mgr, vm);
+                            }
+                        }
+                    });
+                }
+            }
         }
+    }
+
+    /**
+     * 从 KeyguardStatusBarView / TintedIconManager 同步锁屏顶栏真实反色到锁屏胶囊，
+     * 解决浅色锁屏壁纸或壁纸明暗切换时锁屏胶囊偶发停留在默认白色不反色的问题。
+     */
+    protected void syncKeyguardTintFromView(View kgView, Object tintedMgr, CapsuleViewManager vm) {
+        if (kgView == null || vm == null) return;
+        try {
+            Integer color = extractTintFromIconManager(tintedMgr);
+            if (color == null) {
+                Object viewMgr = HookBridge.getObjectField(kgView, "mTintedIconManager");
+                color = extractTintFromIconManager(viewMgr);
+            }
+            if (color == null) {
+                for (String field : new String[]{"mIconTint", "mCurrentIconTint", "mTextColor"}) {
+                    Object obj = HookBridge.getObjectField(kgView, field);
+                    if (obj instanceof Integer && Color.alpha((Integer) obj) >= 0x40) {
+                        color = (Integer) obj;
+                        break;
+                    }
+                }
+            }
+            if (color == null) {
+                Object carrier = HookBridge.getObjectField(kgView, "mCarrierLabel");
+                if (carrier instanceof TextView) {
+                    int tc = ((TextView) carrier).getCurrentTextColor();
+                    if (Color.alpha(tc) >= 0x40) {
+                        color = tc;
+                    }
+                }
+            }
+            if (color == null) {
+                color = sampleVisibleTintFromSubtree(kgView, 0);
+            }
+            if (color != null) {
+                vm.updateKeyguardTint(color);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static Integer extractTintFromIconManager(Object mgr) {
+        if (mgr == null) return null;
+        for (String field : new String[]{"mColor", "mForegroundColor", "mIconTint"}) {
+            try {
+                Object obj = HookBridge.getObjectField(mgr, field);
+                if (obj instanceof Integer && Color.alpha((Integer) obj) >= 0x40) {
+                    return (Integer) obj;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static Integer sampleVisibleTintFromSubtree(View view, int depth) {
+        if (view == null || depth > 5) return null;
+        if (view.getVisibility() != View.VISIBLE) return null;
+        String cls = view.getClass().getName();
+        if (cls.contains("CircularStatusView")) return null;
+        if (view instanceof TextView) {
+            CharSequence text = ((TextView) view).getText();
+            if (text != null && text.length() > 0) {
+                int tc = ((TextView) view).getCurrentTextColor();
+                if (Color.alpha(tc) >= 0x40) return tc;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                Integer found = sampleVisibleTintFromSubtree(vg.getChildAt(i), depth + 1);
+                if (found != null) return found;
+            }
+        }
+        if (view instanceof ImageView) {
+            ColorStateList csl = ((ImageView) view).getImageTintList();
+            if (csl != null) {
+                int ic = csl.getDefaultColor();
+                if (Color.alpha(ic) >= 0x40) return ic;
+            }
+        }
+        return null;
     }
 
     protected void applyPatches(ClassLoader cl, HookContext ctx) {

@@ -300,12 +300,10 @@ public final class HyperOsFamily extends BaseViewFamily {
                     }
                     setField(batContainer, "mIsHideBattery", Boolean.FALSE);
                     if (isHome) {
-                        if (batContainer.getVisibility() != View.VISIBLE
-                                && batContainer.getChildCount() > 0) {
+                        if (batContainer.getVisibility() != View.VISIBLE) {
                             batContainer.setVisibility(View.VISIBLE);
                         }
-                        if (cv.getVisibility() != View.VISIBLE
-                                && !ctx.viewManager.isKeyguardShowing()) {
+                        if (cv.getVisibility() != View.VISIBLE) {
                             cv.setVisibility(View.VISIBLE);
                         }
                         if (cv.getAlpha() < 0.99f) {
@@ -360,8 +358,7 @@ public final class HyperOsFamily extends BaseViewFamily {
                 batContainer.addView(cv, mlp);
                 boolean swapped = setField(batContainer, "mBattery", cv);
                 setField(batContainer, "mIsHideBattery", Boolean.FALSE);
-                if (isHome && batContainer.getVisibility() != View.VISIBLE
-                        && batContainer.getChildCount() > 0) {
+                if (isHome && batContainer.getVisibility() != View.VISIBLE) {
                     batContainer.setVisibility(View.VISIBLE);
                 }
                 batContainer.requestLayout();

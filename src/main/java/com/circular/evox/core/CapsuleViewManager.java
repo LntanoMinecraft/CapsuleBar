@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import com.circular.evox.CircularStatusView;
@@ -135,31 +136,6 @@ public final class CapsuleViewManager {
         return lastIconTint;
     }
 
-    /**
-     * 返回指定槽位胶囊当前在屏幕上的可视区域，供 Compose 状态栏面积反色判断使用。
-     * 未挂载对应槽位时回退为整个显示区域。
-     */
-    public android.graphics.Rect getSlotBoundsRect(String tag) {
-        android.graphics.Rect rect = new android.graphics.Rect();
-        for (CircularStatusView v : getActiveViewsSnapshot()) {
-            if (v == null) continue;
-            if (tag != null ? tag.equals(v.getTag()) : v == getPrimaryView()) {
-                if (v.getGlobalVisibleRect(rect) && !rect.isEmpty()) {
-                    return rect;
-                }
-                int[] loc = new int[2];
-                v.getLocationOnScreen(loc);
-                int w = v.getWidth();
-                int h = v.getHeight();
-                if (w > 0 && h > 0) {
-                    rect.set(loc[0], loc[1], loc[0] + w, loc[1] + h);
-                    return rect;
-                }
-            }
-        }
-        return rect;
-    }
-
     public void setLastKeyguardTint(int tint) {
         this.lastKeyguardTint = tint;
     }
@@ -180,6 +156,17 @@ public final class CapsuleViewManager {
         }
     }
 
+    public void updateShadeTint(int tint) {
+        this.lastShadeTint = tint;
+        for (CircularStatusView v : getActiveViewsSnapshot()) {
+            if (!SHADE_VIEW_TAG.equals(v.getTag())) continue;
+            if (v.tintColor != tint) {
+                v.tintColor = tint;
+                v.postInvalidate();
+            }
+        }
+    }
+
     public void updateKeyguardTint(int tint) {
         this.lastKeyguardTint = tint;
         for (CircularStatusView v : getActiveViewsSnapshot()) {
@@ -191,15 +178,17 @@ public final class CapsuleViewManager {
         }
     }
 
-    public void updateShadeTint(int tint) {
-        this.lastShadeTint = tint;
-        for (CircularStatusView v : getActiveViewsSnapshot()) {
-            if (!SHADE_VIEW_TAG.equals(v.getTag())) continue;
-            if (v.tintColor != tint) {
-                v.tintColor = tint;
-                v.postInvalidate();
+    public android.graphics.Rect getSlotBoundsRect(String tag) {
+        if (tag != null) {
+            int[] loc = new int[2];
+            for (CircularStatusView v : getActiveViewsSnapshot()) {
+                if (!tag.equals(v.getTag())) continue;
+                if (!v.isAttachedToWindow() || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
+                v.getLocationOnScreen(loc);
+                return new android.graphics.Rect(loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight());
             }
         }
+        return new android.graphics.Rect(0, 0, 1, 1);
     }
 
     public List<CircularStatusView> getActiveViewsSnapshot() {
@@ -276,7 +265,15 @@ public final class CapsuleViewManager {
                 .putBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, config.capsuleSeparatorDot)
                 .putBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, config.shadeGlideAnim)
                 .putBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, config.dualCellBattery)
-                .apply();
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
+                .putInt(GestureConfig.KEY_CONTENT_SCALE_PCT, config.contentScalePercent)
+                .putInt(GestureConfig.KEY_FONT_WEIGHT, config.fontWeight)
+                .putString(GestureConfig.KEY_RING_SHAPE_MODE, config.ringShapeMode)
+                .putBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, config.showWifiIcon)
+                .putBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, config.showSignalDots)
+                .putBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, config.noSimBottomBattery)
+                .putBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, config.christmasSnowBadge)
+                .commit();
     }
 
     public void loadSysuiCacheIfNeeded(Context context) {
@@ -288,13 +285,11 @@ public final class CapsuleViewManager {
             sysuiCacheLoaded = true;
             return;
         }
-        // 兼容旧版本写在 CE 存储的配置：若已解锁则读出并自动迁移到 DE 存储；若尚未解锁（抛异常）则不置 true，等解锁后再读
+        // 兼容旧版本写在 CE 存储的配置：仅当确实读到有效配置键时才置 sysuiCacheLoaded = true
         SharedPreferences ceSp = getCachePrefs(context, false);
-        if (ceSp != null) {
-            if (ceSp.contains(GestureConfig.KEY_TAP_ACTION) || ceSp.contains(GestureConfig.KEY_STYLE)) {
-                readConfigFromPrefs(ceSp);
-                writeConfigToPrefs(deSp);
-            }
+        if (ceSp != null && (ceSp.contains(GestureConfig.KEY_TAP_ACTION) || ceSp.contains(GestureConfig.KEY_STYLE))) {
+            readConfigFromPrefs(ceSp);
+            writeConfigToPrefs(deSp);
             sysuiCacheLoaded = true;
         }
     }
@@ -351,6 +346,14 @@ public final class CapsuleViewManager {
         config.capsuleSeparatorDot = sp.getBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, true);
         config.shadeGlideAnim = sp.getBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, true);
         config.dualCellBattery = sp.getBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, false);
+        config.singleDataSim = sp.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
+        config.contentScalePercent = GestureConfig.clampContentScale(sp.getInt(GestureConfig.KEY_CONTENT_SCALE_PCT, 100));
+        config.fontWeight = GestureConfig.clampFontWeight(sp.getInt(GestureConfig.KEY_FONT_WEIGHT, GestureConfig.DEFAULT_FONT_WEIGHT));
+        config.ringShapeMode = sp.getString(GestureConfig.KEY_RING_SHAPE_MODE, GestureConfig.RING_SHAPE_OPEN);
+        config.showWifiIcon = sp.getBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, true);
+        config.showSignalDots = sp.getBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, true);
+        config.noSimBottomBattery = sp.getBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, false);
+        config.christmasSnowBadge = sp.getBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, false);
         state.setDualCellBattery(config.dualCellBattery);
     }
 
@@ -362,8 +365,10 @@ public final class CapsuleViewManager {
                 // 仅当主胶囊直接挂载在 FrameLayout 覆盖层（锁屏时父容器不会被系统隐藏）时，才在锁屏态主动隐藏；
                 // 挂载在 PhoneStatusBarView 等 LinearLayout 内部时随系统主状态栏统一显隐，
                 // 且在 UI 线程实时读取 volatile keyguardShowing，彻底消除解锁竞态/漏回调导致胶囊永久 INVISIBLE。
-                boolean inFrame = v.getParent() instanceof FrameLayout
-                        && !COMPOSE_WRAPPER_TAG.equals(((View) v.getParent()).getTag());
+                ViewParent vp = v.getParent();
+                boolean inFrame = vp instanceof FrameLayout
+                        && !COMPOSE_WRAPPER_TAG.equals(((View) vp).getTag())
+                        && !vp.getClass().getName().contains("MiuiStatusBatteryContainer");
                 boolean hideHome = this.keyguardShowing && inFrame;
                 int targetVis = hideHome ? View.INVISIBLE : View.VISIBLE;
                 if (v.getVisibility() != targetVis) {
@@ -409,6 +414,7 @@ public final class CapsuleViewManager {
     }
 
     private void applyShadeTransitionMutex() {
+        if (Build.VERSION.SDK_INT >= 37 && com.circular.evox.family.AospComposeFamily.isActive) return;
         if (!shadeTransitionMutexEnabled) return;
         final List<CircularStatusView> views = getActiveViewsSnapshot();
         CircularStatusView homeView = null;
@@ -663,6 +669,7 @@ public final class CapsuleViewManager {
         syncLockscreenVisibility();
         final ViewMountHelper helper = mountHelper;
         if (helper != null) {
+            helper.syncOptionalSlotVisibility();
             synchronized (boundBatteryViews) {
                 for (View bv : new ArrayList<>(boundBatteryViews)) {
                     if (bv != null) {
@@ -697,10 +704,19 @@ public final class CapsuleViewManager {
                 } else if (GestureConfig.ACTION_REQUEST_TILES.equals(act)) {
                     tileBridge.sendLiveTilesReply(ctx);
                 } else if (Intent.ACTION_USER_UNLOCKED.equals(act)) {
-                    if (!sysuiCacheLoaded) {
+                    boolean reloaded = false;
+                    try {
+                        SharedPreferences remoteSp = HookBridge.getRemotePreferences(GestureConfig.PREFS_NAME);
+                        if (remoteSp != null && (remoteSp.contains(GestureConfig.KEY_TAP_ACTION) || remoteSp.contains(GestureConfig.KEY_STYLE))) {
+                            readConfigFromPrefs(remoteSp);
+                            saveSysuiCache(ctx);
+                            reloaded = true;
+                        }
+                    } catch (Throwable ignored) {}
+                    if (!reloaded && !sysuiCacheLoaded) {
                         loadSysuiCacheIfNeeded(ctx);
-                        applyConfigToActiveViews();
                     }
+                    applyConfigToActiveViews();
                 } else if (Intent.ACTION_USER_PRESENT.equals(act)) {
                     setKeyguardShowing(false);
                 }
@@ -720,6 +736,7 @@ public final class CapsuleViewManager {
     }
 
     public CircularStatusView createConfiguredView(Context context, String tag) {
+        loadSysuiCacheIfNeeded(context);
         CircularStatusView circularView = new CircularStatusView(context);
         circularView.setTag(tag != null ? tag : HOME_VIEW_TAG);
         circularView.tintColor = resolveTintForTag(tag);
@@ -828,6 +845,9 @@ public final class CapsuleViewManager {
         }
         for (CircularStatusView old : toRemove) {
             android.view.ViewParent p = old.getParent();
+            if (p instanceof View && COMPOSE_WRAPPER_TAG.equals(((View) p).getTag())) {
+                continue;
+            }
             if (p instanceof ViewGroup) {
                 try { ((ViewGroup) p).removeView(old); } catch (Throwable ignored) {}
             }

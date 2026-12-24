@@ -1,5 +1,6 @@
 package com.circular.evox;
 
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -14,51 +15,76 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CountDownTimer;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.animation.DecelerateInterpolator;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Switch;
+// M3 Expressive native components (M3EViews.M3ESwitch / M3EViews.M3ESlider)
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 
 /**
- * CapsuleBar 图形化设置界面（v7.0 · API 101，默认保留桌面图标并提供隐藏开关）。
+ * CapsuleBar 图形化设置界面（v8.0 · API 101，M3 Expressive 圣诞特别版）。
  */
 public class SettingsActivity extends Activity {
 
     private static final String COOLAPK_HANDLE = "@C_AJMD_W";
     private static final String GITHUB_URL_1 = "https://github.com/MOUAJMD";
     private static final String GITHUB_URL_2 = "https://github.com/uuuddddl";
+    private static final String GITHUB_URL_3 = "https://github.com/LntanoMinecraft";
+    private static final String GITHUB_URL_4 = "https://github.com/xbebhxx3";
     private static final String FEEDBACK_URL = "https://tally.so/r/9N1BlK";
 
+    private static final String KEY_XMAS_SNOW_ENABLED = "xmas_snow_enabled";
+    private static final String KEY_XMAS_LIGHTS_ON = "xmas_lights_on";
+    private static final String KEY_XMAS_EGG_PREFIX = "xmas_egg_";
+    private static final String XMAS_FINAL_EGG_URL = "https://n103.top:84/christmas_awamew/";
+    private static final String[] XMAS_BLESSINGS = new String[]{
+            "愿你的状态栏永远满格，电量永远够用，平安夜快乐 🎄",
+            "愿这个冬天没有烧屏、没有卡顿，只有满屏好运与雪花 ❄️",
+            "叮叮当，圣诞老人给你的胶囊里塞了一份满血快充祝福 ⚡",
+            "愿你的每一次折腾都能一次过，永远不卡米不翻车 🎅",
+            "平安夜快乐！愿温暖和好消息像雪花一样轻轻落在你身边 ✨"
+    };
+
     private static final int[] PRESET_COLORS = new int[]{
-            Color.parseColor("#60A5FA"),
-            Color.parseColor("#4285F4"),
+            Color.parseColor("#3898C8"), // 冰川青蓝（深浅底高对比）
+            Color.parseColor("#3B8CE2"), // 冷调蔚蓝（深浅底高对比）
+            Color.parseColor("#8474DC"), // 莫奈薰衣草紫（深浅底高对比）
+            Color.parseColor("#18CC47"), // Pixel 充电绿
             Color.parseColor("#34D399"),
-            Color.parseColor("#A78BFA"),
             Color.parseColor("#F472B6"),
-            Color.parseColor("#FF897D"),
             Color.parseColor("#EF4444"),
-            Color.parseColor("#FDD663"),
+            Color.parseColor("#FFC917"), // Pixel 省电黄
             Color.parseColor("#F59E0B"),
             Color.parseColor("#FFFFFF")
     };
@@ -87,20 +113,27 @@ public class SettingsActivity extends Activity {
     private TextView statusBanner;
     private Button styleCapsuleBtn;
     private Button styleRingBtn;
+    private LinearLayout ringShapeRow;
+    private Button ringShapeOpenBtn;
+    private Button ringShapeRoundBtn;
     private TextView scaleValue;
-    private SeekBar scaleSeekBar;
+    private M3EViews.M3ESlider scaleSeekBar;
+    private TextView contentScaleValue;
+    private M3EViews.M3ESlider contentScaleSeekBar;
+    private TextView fontWeightValue;
+    private M3EViews.M3ESlider fontWeightSeekBar;
     private TextView offsetXValue;
-    private SeekBar offsetXSeekBar;
+    private M3EViews.M3ESlider offsetXSeekBar;
     private TextView offsetYValue;
-    private SeekBar offsetYSeekBar;
+    private M3EViews.M3ESlider offsetYSeekBar;
     private TextView innerGapValue;
-    private SeekBar innerGapSeekBar;
+    private M3EViews.M3ESlider innerGapSeekBar;
     private Button cellModeIconBtn;
     private Button cellModeGenBtn;
 
-    private Switch lockscreenSwitch;
-    private Switch qsHeaderSwitch;
-    private Switch shadeGlideSwitch;
+    private M3EViews.M3ESwitch lockscreenSwitch;
+    private M3EViews.M3ESwitch qsHeaderSwitch;
+    private M3EViews.M3ESwitch shadeGlideSwitch;
 
     private TextView colorModeValue;
     private LinearLayout customColorBox;
@@ -109,11 +142,11 @@ public class SettingsActivity extends Activity {
     private View lowBattSwatch;
     private View powerSaveSwatch;
     private View vpnSwatch;
-    private Switch capsuleFillSwitch;
+    private M3EViews.M3ESwitch capsuleFillSwitch;
     private LinearLayout capsuleFillColorBox;
     private View capsuleFillSwatch;
     private TextView fillAlphaValue;
-    private SeekBar fillAlphaSeekBar;
+    private M3EViews.M3ESlider fillAlphaSeekBar;
 
     private static final int GESTURE_TAP = 0;
     private static final int GESTURE_DOUBLE_TAP = 1;
@@ -132,28 +165,74 @@ public class SettingsActivity extends Activity {
     private TextView longTileValue;
 
     private TextView lowBattValue;
-    private SeekBar lowBattSeekBar;
+    private M3EViews.M3ESlider lowBattSeekBar;
 
-    private Switch adaptiveWidthSwitch;
+    private M3EViews.M3ESwitch adaptiveWidthSwitch;
     private TextView capsuleMaxItemsValue;
-    private SeekBar capsuleMaxItemsSeekBar;
+    private M3EViews.M3ESlider capsuleMaxItemsSeekBar;
     private TextView capsuleItemsValue;
     private TextView ringCenterItemValue;
-    private Switch antiBurnInSwitch;
-    private Switch wavyChargeSwitch;
-    private Switch separatorDotSwitch;
-    private Switch dualCellSwitch;
-    private Switch hideLauncherIconSwitch;
+    private M3EViews.M3ESwitch antiBurnInSwitch;
+    private M3EViews.M3ESwitch wavyChargeSwitch;
+    private M3EViews.M3ESwitch separatorDotSwitch;
+    private M3EViews.M3ESwitch dualCellSwitch;
+    private M3EViews.M3ESwitch singleDataSimSwitch;
+    private M3EViews.M3ESwitch showWifiIconSwitch;
+    private M3EViews.M3ESwitch showSignalDotsSwitch;
+    private M3EViews.M3ESwitch noSimBottomBatterySwitch;
+    private M3EViews.M3ESwitch christmasSnowBadgeSwitch;
+    private M3EViews.M3ESwitch hideLauncherIconSwitch;
 
-    private Switch hapticSwitch;
-    private Switch toastSwitch;
+    // 圣诞特别版飘雪与 5 个彩蛋状态（零权限加速度计监听）
+    private boolean isDarkTheme;
+    private boolean xmasSnowEnabled = true;
+    private boolean xmasLightsOn = false;
+    private SnowfallOverlayView snowfallOverlay;
+    private SnowfallOverlayView.ChristmasLightsView christmasLightsView;
+    private final List<SnowfallOverlayView.SnowCapDrawable> snowCapDrawables = new ArrayList<>();
+    private int snowCapSeed = 0;
+    private TextView xmasCornerPill;
+    private SensorManager sensorManager;
+    private Sensor accelerometer;
+    private long lastShakeMs = 0L;
+    private int verTapCount = 0;
+    private long lastVerTapMs = 0L;
+    private int savedNormalOffsetX = 0;
+    private int savedNormalOffsetY = 0;
+    private CountDownTimer finalEggCountdownTimer;
+
+    private final SensorEventListener shakeListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (event == null || event.values == null || event.values.length < 3) return;
+            float gx = event.values[0] / SensorManager.GRAVITY_EARTH;
+            float gy = event.values[1] / SensorManager.GRAVITY_EARTH;
+            float gz = event.values[2] / SensorManager.GRAVITY_EARTH;
+            double gForce = Math.sqrt(gx * gx + gy * gy + gz * gz);
+            long now = SystemClock.uptimeMillis();
+            if (gForce > 2.35 && now - lastShakeMs > 2200L) {
+                lastShakeMs = now;
+                onChristmasShakeDetected();
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
+
+    private M3EViews.M3ESwitch hapticSwitch;
+    private M3EViews.M3ESwitch toastSwitch;
 
     private int colorBg;
     private int colorCard;
+    private int colorSurfaceHigh;
     private int colorTextPrimary;
     private int colorTextSecondary;
     private int colorAccent;
+    private int colorOnAccent;
     private int colorAccentContainer;
+    private int colorOnAccentContainer;
+    private int colorOutline;
     private int colorDivider;
 
     private final BroadcastReceiver tilesReceiver = new BroadcastReceiver() {
@@ -186,7 +265,17 @@ public class SettingsActivity extends Activity {
 
         initThemePalette();
         prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_PRIVATE);
+        xmasSnowEnabled = prefs.getBoolean(KEY_XMAS_SNOW_ENABLED, true);
+        xmasLightsOn = prefs.getBoolean(KEY_XMAS_LIGHTS_ON, false);
         loadConfig();
+        savedNormalOffsetX = config.offsetXdp;
+        savedNormalOffsetY = config.offsetYdp;
+        try {
+            sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            if (sensorManager != null) {
+                accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            }
+        } catch (Throwable ignored) {}
         setContentView(buildContentView());
         refreshUi();
 
@@ -195,7 +284,39 @@ public class SettingsActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (sensorManager != null && accelerometer != null && canTriggerEgg(2)) {
+            try {
+                sensorManager.registerListener(shakeListener, accelerometer, SensorManager.SENSOR_DELAY_UI);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (sensorManager != null) {
+            try {
+                sensorManager.unregisterListener(shakeListener);
+            } catch (Throwable ignored) {}
+        }
+        super.onPause();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (snowfallOverlay != null && isSnowEffective() && ev != null) {
+            snowfallOverlay.onUserTouch(ev);
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (finalEggCountdownTimer != null) {
+            finalEggCountdownTimer.cancel();
+            finalEggCountdownTimer = null;
+        }
         try {
             unregisterReceiver(tilesReceiver);
         } catch (Throwable ignored) {}
@@ -205,23 +326,32 @@ public class SettingsActivity extends Activity {
     private void initThemePalette() {
         int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         boolean dark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
+        isDarkTheme = dark;
 
         if (dark) {
             colorBg = lookupColor("system_neutral1_900", Color.parseColor("#121316"));
             colorCard = lookupColor("system_neutral1_800", Color.parseColor("#1E2025"));
+            colorSurfaceHigh = lookupColor("system_neutral1_700", Color.parseColor("#282B32"));
             colorTextPrimary = Color.parseColor("#F1F3F4");
             colorTextSecondary = Color.parseColor("#9AA0A6");
-            colorAccent = lookupColor("system_accent1_200", Color.parseColor("#8AB4F8"));
+            colorAccent = lookupColor("system_accent1_200", Color.parseColor("#A8C7FA"));
+            colorOnAccent = lookupColor("system_accent1_800", Color.parseColor("#062E6F"));
             colorAccentContainer = lookupColor("system_accent1_700", Color.parseColor("#2A3B54"));
-            colorDivider = Color.parseColor("#2E3138");
+            colorOnAccentContainer = lookupColor("system_accent1_100", Color.parseColor("#D3E3FD"));
+            colorOutline = Color.parseColor("#8E9199");
+            colorDivider = Color.parseColor("#262930");
         } else {
-            colorBg = lookupColor("system_neutral1_50", Color.parseColor("#F6F7FA"));
+            colorBg = lookupColor("system_neutral1_50", Color.parseColor("#F2F1F7"));
             colorCard = Color.WHITE;
+            colorSurfaceHigh = lookupColor("system_neutral1_100", Color.parseColor("#E9E7F2"));
             colorTextPrimary = Color.parseColor("#1A1C1E");
             colorTextSecondary = Color.parseColor("#5F6368");
-            colorAccent = lookupColor("system_accent1_600", Color.parseColor("#1A73E8"));
-            colorAccentContainer = lookupColor("system_accent1_100", Color.parseColor("#D3E3FD"));
-            colorDivider = Color.parseColor("#E3E6EC");
+            colorAccent = lookupColor("system_accent1_600", Color.parseColor("#4C568C"));
+            colorOnAccent = Color.WHITE;
+            colorAccentContainer = lookupColor("system_accent1_100", Color.parseColor("#DFE2F7"));
+            colorOnAccentContainer = lookupColor("system_accent1_900", Color.parseColor("#182147"));
+            colorOutline = Color.parseColor("#757780");
+            colorDivider = Color.parseColor("#E8E7F0");
         }
 
         try {
@@ -230,8 +360,11 @@ public class SettingsActivity extends Activity {
             w.setNavigationBarColor(colorBg);
             if (!dark && Build.VERSION.SDK_INT >= 23) {
                 View decor = w.getDecorView();
-                decor.setSystemUiVisibility(decor.getSystemUiVisibility()
-                        | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                int flags = decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+                decor.setSystemUiVisibility(flags);
             }
         } catch (Throwable ignored) {}
     }
@@ -294,6 +427,14 @@ public class SettingsActivity extends Activity {
         config.capsuleSeparatorDot = prefs.getBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, true);
         config.shadeGlideAnim = prefs.getBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, true);
         config.dualCellBattery = prefs.getBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, false);
+        config.singleDataSim = prefs.getBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, false);
+        config.contentScalePercent = GestureConfig.clampContentScale(prefs.getInt(GestureConfig.KEY_CONTENT_SCALE_PCT, 100));
+        config.fontWeight = GestureConfig.clampFontWeight(prefs.getInt(GestureConfig.KEY_FONT_WEIGHT, GestureConfig.DEFAULT_FONT_WEIGHT));
+        config.ringShapeMode = prefs.getString(GestureConfig.KEY_RING_SHAPE_MODE, GestureConfig.RING_SHAPE_OPEN);
+        config.showWifiIcon = prefs.getBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, true);
+        config.showSignalDots = prefs.getBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, true);
+        config.noSimBottomBattery = prefs.getBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, false);
+        config.christmasSnowBadge = prefs.getBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, false);
     }
 
     private void saveAndBroadcast() {
@@ -336,6 +477,14 @@ public class SettingsActivity extends Activity {
                 .putBoolean(GestureConfig.KEY_CAPSULE_SEPARATOR_DOT, config.capsuleSeparatorDot)
                 .putBoolean(GestureConfig.KEY_SHADE_GLIDE_ANIM, config.shadeGlideAnim)
                 .putBoolean(GestureConfig.KEY_DUAL_CELL_BATTERY, config.dualCellBattery)
+                .putBoolean(GestureConfig.KEY_SINGLE_DATA_SIM, config.singleDataSim)
+                .putInt(GestureConfig.KEY_CONTENT_SCALE_PCT, config.contentScalePercent)
+                .putInt(GestureConfig.KEY_FONT_WEIGHT, config.fontWeight)
+                .putString(GestureConfig.KEY_RING_SHAPE_MODE, config.ringShapeMode)
+                .putBoolean(GestureConfig.KEY_SHOW_WIFI_ICON, config.showWifiIcon)
+                .putBoolean(GestureConfig.KEY_SHOW_SIGNAL_DOTS, config.showSignalDots)
+                .putBoolean(GestureConfig.KEY_NO_SIM_BOTTOM_BATTERY, config.noSimBottomBattery)
+                .putBoolean(GestureConfig.KEY_CHRISTMAS_SNOW_BADGE, config.christmasSnowBadge)
                 .apply();
 
         Intent intent = new Intent(GestureConfig.ACTION_CONFIG_CHANGED);
@@ -405,7 +554,7 @@ public class SettingsActivity extends Activity {
         int pad = dp(18);
         // 标题下移，留出充足顶部安全间距
         int topPad = Math.max(dp(44), getStatusBarHeightPx() + dp(18));
-        root.setPadding(pad, topPad, pad, dp(36));
+        root.setPadding(pad, topPad, pad, dp(76));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -417,15 +566,38 @@ public class SettingsActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
         title.setText("CapsuleBar");
         title.setTextColor(colorTextPrimary);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        titleCol.addView(title);
+        titleLine.addView(title);
+
+        TextView verTag = new TextView(this);
+        verTag.setText("v8.0");
+        verTag.setTextColor(colorOnAccent);
+        verTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        verTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        verTag.setFontFeatureSettings("tnum");
+        verTag.setPadding(dp(7), dp(2), dp(7), dp(2));
+        GradientDrawable verBg = new GradientDrawable();
+        verBg.setColor(colorAccent);
+        verBg.setCornerRadius(dp(7));
+        verTag.setBackground(verBg);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        verLp.leftMargin = dp(8);
+        verTag.setOnClickListener(v -> onVersionBadgeTapped(v));
+        titleLine.addView(verTag, verLp);
+
+        titleCol.addView(titleLine);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("状态栏聚合胶囊 · v7.0 (API 101)");
+        subtitle.setText("状态栏聚合胶囊 · v8.0 (API 101)");
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         LinearLayout.LayoutParams subLp = matchWrap();
@@ -436,30 +608,45 @@ public class SettingsActivity extends Activity {
 
         Button restartBtn = createPillButton("重启 SystemUI");
         restartBtn.setOnClickListener(v -> restartSystemUiWithRootCheck());
+        restartBtn.setOnLongClickListener(v -> {
+            if (!canTriggerEgg(3)) return false;
+            triggerEgg3LongPressRestart(v);
+            return true;
+        });
         headerRow.addView(restartBtn);
 
         LinearLayout.LayoutParams headerLp = matchWrap();
         headerLp.bottomMargin = dp(16);
         root.addView(headerRow, headerLp);
 
-        // 状态与未生效提示卡片
+        // 状态与未生效提示卡片（参考 KernelSU 柔和主色容器卡片，无描边）
         LinearLayout statusCard = createCard();
+        GradientDrawable statusBg = new GradientDrawable();
+        statusBg.setColor(colorAccentContainer);
+        statusBg.setCornerRadius(dp(22));
+        statusCard.setBackground(withSnowCap(statusBg, dp(22)));
+
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
 
         statusBanner = new TextView(this);
-        statusBanner.setTextColor(colorTextPrimary);
+        statusBanner.setTextColor(colorOnAccentContainer);
         statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        statusRow.addView(statusBanner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        statusBanner.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams sbTextLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sbTextLp.rightMargin = dp(10);
+        statusRow.addView(statusBanner, sbTextLp);
 
         Button refreshBtn = createPillButton("刷新磁贴");
+        M3EViews.styleTonalPillButton(refreshBtn, colorCard, colorAccent, dp(99));
         refreshBtn.setOnClickListener(v -> {
             requestLiveTiles();
             Toast.makeText(this, "正在向系统界面请求快捷磁贴列表...", Toast.LENGTH_SHORT).show();
         });
         statusRow.addView(refreshBtn);
         statusCard.addView(statusRow);
+        attachStatusBannerPullGesture(statusCard);
         root.addView(statusCard, cardLp());
 
         // 外观、样式与位置缩放分组
@@ -485,40 +672,80 @@ public class SettingsActivity extends Activity {
             saveAndBroadcast();
         });
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        scLp.rightMargin = dp(8);
+        scLp.rightMargin = dp(4);
         styleBtnRow.addView(styleCapsuleBtn, scLp);
 
-        styleRingBtn = createPillButton("开放圆环");
+        styleRingBtn = createPillButton("圆环样式");
         styleRingBtn.setOnClickListener(v -> {
             config.style = GestureConfig.STYLE_RING;
             saveAndBroadcast();
         });
         styleBtnRow.addView(styleRingBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         visualCard.addView(styleBtnRow, sbrLp);
+
+        // 圆环造型切换（仅圆环样式下显示）：经典开放圆环 vs 完整正圆（底部弧形信号点）
+        ringShapeRow = new LinearLayout(this);
+        ringShapeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rsrLp = matchWrap();
+        rsrLp.topMargin = dp(6);
+        rsrLp.bottomMargin = dp(4);
+
+        ringShapeOpenBtn = createPillButton("经典开放圆环");
+        ringShapeOpenBtn.setOnClickListener(v -> {
+            config.ringShapeMode = GestureConfig.RING_SHAPE_OPEN;
+            saveAndBroadcast();
+        });
+        LinearLayout.LayoutParams rsoLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rsoLp.rightMargin = dp(4);
+        ringShapeRow.addView(ringShapeOpenBtn, rsoLp);
+
+        ringShapeRoundBtn = createPillButton("完整正圆");
+        ringShapeRoundBtn.setOnClickListener(v -> {
+            config.ringShapeMode = GestureConfig.RING_SHAPE_ROUND;
+            saveAndBroadcast();
+        });
+        ringShapeRow.addView(ringShapeRoundBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        visualCard.addView(ringShapeRow, rsrLp);
         visualCard.addView(createDivider());
 
         // 大小缩放 60% ~ 150%
-        scaleValue = addSliderRow(visualCard, "图标大小缩放", 90, progress -> {
+        scaleValue = addSliderRow(visualCard, "胶囊整体大小缩放", 90, progress -> {
             config.scalePercent = 60 + progress;
             scaleValue.setText(config.scalePercent + "%");
         }, this::saveAndBroadcast);
-        scaleSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        scaleSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 胶囊内容统一缩放（图标与文字）70% ~ 130%
+        contentScaleValue = addSliderRow(visualCard, "内部图标与文字缩放", 60, progress -> {
+            config.contentScalePercent = 70 + progress;
+            contentScaleValue.setText(config.contentScalePercent + "%");
+        }, this::saveAndBroadcast);
+        contentScaleSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        visualCard.addView(createDivider());
+
+        // 文字粗细（字重）400 ~ 900
+        fontWeightValue = addSliderRow(visualCard, "文字粗细（字重）", 5, progress -> {
+            config.fontWeight = 400 + progress * 100;
+            fontWeightValue.setText(formatFontWeight(config.fontWeight));
+        }, this::saveAndBroadcast);
+        fontWeightSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
         visualCard.addView(createDivider());
 
         // 水平位置微调 -36dp ~ +36dp
         offsetXValue = addSliderRow(visualCard, "水平位置微调 (X)", 72, progress -> {
             config.offsetXdp = progress - 36;
             offsetXValue.setText(formatDpOffset(config.offsetXdp));
-        }, this::saveAndBroadcast);
-        offsetXSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        }, this::onOffsetSliderReleased);
+        offsetXSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
         visualCard.addView(createDivider());
 
         // 垂直位置微调 -12dp ~ +12dp
         offsetYValue = addSliderRow(visualCard, "垂直位置微调 (Y)", 24, progress -> {
             config.offsetYdp = progress - 12;
             offsetYValue.setText(formatDpOffset(config.offsetYdp));
-        }, this::saveAndBroadcast);
-        offsetYSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        }, this::onOffsetSliderReleased);
+        offsetYSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
         visualCard.addView(createDivider());
 
         // 胶囊内元素对称间距 -8dp ~ +8dp
@@ -526,7 +753,7 @@ public class SettingsActivity extends Activity {
             config.innerGapDp = progress - 8;
             innerGapValue.setText(formatDpOffset(config.innerGapDp));
         }, this::saveAndBroadcast);
-        innerGapSeekBar = (SeekBar) visualCard.getChildAt(visualCard.getChildCount() - 1);
+        innerGapSeekBar = (M3EViews.M3ESlider) visualCard.getChildAt(visualCard.getChildCount() - 1);
         visualCard.addView(createDivider());
 
         // 蜂窝数据显示方式
@@ -556,7 +783,7 @@ public class SettingsActivity extends Activity {
             saveAndBroadcast();
         });
         LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cmLp.rightMargin = dp(8);
+        cmLp.rightMargin = dp(4);
         cellBtnRow.addView(cellModeIconBtn, cmLp);
 
         cellModeGenBtn = createPillButton("显示 4G / 5G");
@@ -587,7 +814,7 @@ public class SettingsActivity extends Activity {
                     GestureConfig.parseCapsuleItems(config.capsuleItems, config.capsuleMaxItems));
             saveAndBroadcast();
         });
-        capsuleMaxItemsSeekBar = (SeekBar) contentCard.getChildAt(contentCard.getChildCount() - 1);
+        capsuleMaxItemsSeekBar = (M3EViews.M3ESlider) contentCard.getChildAt(contentCard.getChildCount() - 1);
         contentCard.addView(createDivider());
 
         capsuleItemsValue = addGestureRow(contentCard, "胶囊模式显示内容",
@@ -636,6 +863,50 @@ public class SettingsActivity extends Activity {
                     saveAndBroadcast();
                 });
         contentCard.addView(createDivider());
+
+        singleDataSimSwitch = addSwitchRow(contentCard, "仅显示上网卡信号",
+                "双卡时仅显示当前上网卡单排信号点，胶囊上边框自动闭合补全电量进度",
+                checked -> {
+                    config.singleDataSim = checked;
+                    saveAndBroadcast();
+                });
+        contentCard.addView(createDivider());
+
+        showWifiIconSwitch = addSwitchRow(contentCard, "显示 Wi-Fi 图标",
+                "关闭后即使连接 Wi-Fi 也不在胶囊内显示 Wi-Fi 图标，胶囊宽度自动收窄",
+                checked -> {
+                    config.showWifiIcon = checked;
+                    saveAndBroadcast();
+                });
+        contentCard.addView(createDivider());
+
+        showSignalDotsSwitch = addSwitchRow(contentCard, "显示信号点阵",
+                "关闭后隐藏胶囊上下边框的蜂窝信号点阵（仅保留完整电量进度条）",
+                checked -> {
+                    config.showSignalDots = checked;
+                    saveAndBroadcast();
+                });
+        contentCard.addView(createDivider());
+
+        noSimBottomBatterySwitch = addSwitchRow(contentCard, "无 SIM 卡底部显示电量%",
+                "仅在未插卡且无信号点阵时，于底部空位显示精简电量百分比",
+                checked -> {
+                    config.noSimBottomBattery = checked;
+                    saveAndBroadcast();
+                });
+        contentCard.addView(createDivider());
+
+        if (isHatFeatureAvailable()) {
+            christmasSnowBadgeSwitch = addSwitchRow(contentCard, "状态栏圣诞小红帽",
+                    "开启后在状态栏胶囊/圆环右上角歪戴一顶迷你圣诞小红帽（随时可在此或右下角 🎄 面板开关）",
+                    checked -> {
+                        config.christmasSnowBadge = checked;
+                        saveAndBroadcast();
+                    });
+            contentCard.addView(createDivider());
+        } else {
+            christmasSnowBadgeSwitch = null;
+        }
 
         hideLauncherIconSwitch = addSwitchRow(contentCard, "隐藏桌面图标",
                 "默认保留桌面图标；开启后将隐藏桌面入口，仍可从 LSPosed 模块列表进入设置页",
@@ -711,7 +982,7 @@ public class SettingsActivity extends Activity {
             config.capsuleFillAlpha = progress;
             fillAlphaValue.setText(progress + "%");
         }, this::saveAndBroadcast);
-        fillAlphaSeekBar = (SeekBar) capsuleFillColorBox.getChildAt(capsuleFillColorBox.getChildCount() - 1);
+        fillAlphaSeekBar = (M3EViews.M3ESlider) capsuleFillColorBox.getChildAt(capsuleFillColorBox.getChildCount() - 1);
         capsuleFillColorBox.addView(createDivider());
 
         capsuleFillSwatch = addColorRow(capsuleFillColorBox, "胶囊填充颜色", () -> showFillColorPicker("胶囊填充颜色", config.capsuleFillColor, c -> {
@@ -768,6 +1039,7 @@ public class SettingsActivity extends Activity {
         lowBattValue.setTextColor(colorAccent);
         lowBattValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         lowBattValue.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        lowBattValue.setFontFeatureSettings("tnum");
         lowBattValue.setOnClickListener(v -> showManualThresholdDialog());
         lowBattHeader.addView(lowBattValue);
         prefCard.addView(lowBattHeader, matchWrap());
@@ -781,19 +1053,18 @@ public class SettingsActivity extends Activity {
         lbDescLp.bottomMargin = dp(8);
         prefCard.addView(lbDesc, lbDescLp);
 
-        lowBattSeekBar = new SeekBar(this);
+        lowBattSeekBar = new M3EViews.M3ESlider(this, colorAccent, colorAccentContainer);
         lowBattSeekBar.setMax(50);
-        lowBattSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        lowBattSeekBar.setOnChangeListener(new M3EViews.M3ESlider.OnChangeListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            public void onProgressChanged(M3EViews.M3ESlider slider, int progress, boolean fromUser) {
                 if (fromUser) {
                     config.lowBattThreshold = progress;
                     lowBattValue.setText(formatThreshold(progress));
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
+            public void onStopTrackingTouch(M3EViews.M3ESlider slider) {
                 saveAndBroadcast();
             }
         });
@@ -819,7 +1090,7 @@ public class SettingsActivity extends Activity {
         infoText.setText("• 样式与点阵：支持经典胶囊与开放圆环两种样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；单卡单行点，双卡双行（上 SIM1 下 SIM2），无卡保留 4 颗暗点。\n"
                 + "• 网络图标：使用 Wi-Fi 时显示 Wi-Fi 图标，使用移动数据时切换为流量双箭头，均未连接时显示暗 Wi-Fi。\n"
                 + "• 电量条与颜色：支持跟随系统莫奈取色或自定义颜色；电量数字始终随背景黑白反色。\n"
-                + "• 虚拟专用网络指示：在线时自动着色对应通道图标与信号点，并隐藏状态栏原生钥匙图标。\n"
+                + "• 隧道网络指示：在线时自动着色对应通道图标与信号点，并隐藏状态栏原生钥匙图标。\n"
                 + "• 若修改自定义功能后未立即生效，请点击页面右上角「重启 SystemUI」按钮。");
         infoText.setTextColor(colorTextSecondary);
         infoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -827,10 +1098,12 @@ public class SettingsActivity extends Activity {
         infoCard.addView(infoText);
         addCollapsibleSection(root, "视觉行为说明", "点阵规则 · 网络图标 · 着色说明", infoCard, false);
 
-        // 关于分组
-        // 关于分组（常驻展开）
+        // 关于分组（直接展示在主设置页底部，保留 M3E 无描边大圆角卡片）
         root.addView(createSectionHeader("关于"), sectionLp());
         LinearLayout aboutCard = createCard();
+        if (aboutCard.getBackground() instanceof GradientDrawable) {
+            aboutCard.setBackground(withSnowCap((GradientDrawable) aboutCard.getBackground(), dp(22)));
+        }
         addAboutRow(aboutCard, "酷安", COOLAPK_HANDLE, () -> {
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -844,6 +1117,10 @@ public class SettingsActivity extends Activity {
         addAboutRow(aboutCard, "GitHub", GITHUB_URL_1, () -> openUrl(GITHUB_URL_1));
         aboutCard.addView(createDivider());
         addAboutRow(aboutCard, "GitHub", GITHUB_URL_2, () -> openUrl(GITHUB_URL_2));
+        aboutCard.addView(createDivider());
+        addAboutRow(aboutCard, "GitHub", GITHUB_URL_3, () -> openUrl(GITHUB_URL_3));
+        aboutCard.addView(createDivider());
+        addAboutRow(aboutCard, "GitHub", GITHUB_URL_4, () -> openUrl(GITHUB_URL_4));
         aboutCard.addView(createDivider());
         addAboutRow(aboutCard, "反馈 Bug", FEEDBACK_URL, () -> openUrl(FEEDBACK_URL));
         aboutCard.addView(createDivider());
@@ -873,9 +1150,12 @@ public class SettingsActivity extends Activity {
                     config.hapticEnabled = true;
                     config.toastEnabled = true;
                     config.style = GestureConfig.STYLE_CAPSULE;
+                    config.ringShapeMode = GestureConfig.RING_SHAPE_OPEN;
                     config.offsetXdp = 0;
                     config.offsetYdp = 0;
                     config.scalePercent = 100;
+                    config.contentScalePercent = 100;
+                    config.fontWeight = GestureConfig.DEFAULT_FONT_WEIGHT;
                     config.showOnLockscreen = false;
                     config.showOnQsHeader = false;
                     config.colorMode = GestureConfig.COLOR_MODE_MONET;
@@ -898,6 +1178,13 @@ public class SettingsActivity extends Activity {
                     config.capsuleSeparatorDot = true;
                     config.shadeGlideAnim = true;
                     config.dualCellBattery = false;
+                    config.singleDataSim = false;
+                    config.showWifiIcon = true;
+                    config.showSignalDots = true;
+                    config.noSimBottomBattery = false;
+                    config.christmasSnowBadge = false;
+                    savedNormalOffsetX = 0;
+                    savedNormalOffsetY = 0;
                     setLauncherIconHidden(false);
                     saveAndBroadcast();
                     Toast.makeText(this, "已恢复默认（如未立即生效请点右上角重启 SystemUI）", Toast.LENGTH_SHORT).show();
@@ -906,23 +1193,64 @@ public class SettingsActivity extends Activity {
                 .show());
         root.addView(resetBtn, resetLp);
 
-        // 首次打开页面时的轻量级错峰入场动画
+        // 首次打开页面时的 M3 Expressive 错峰弹簧入场动画
         int childCount = root.getChildCount();
         for (int i = 0; i < childCount; i++) {
             View child = root.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE) continue;
             child.setAlpha(0f);
-            child.setTranslationY(dp(12));
+            child.setTranslationY(dp(18));
             child.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setStartDelay(Math.min(i * 22L, 220L))
-                    .setDuration(240L)
-                    .setInterpolator(new DecelerateInterpolator())
+                    .setStartDelay(Math.min(i * 26L, 240L))
+                    .setDuration(380L)
+                    .setInterpolator(M3EViews.springGentle())
                     .start();
         }
 
-        return scroll;
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(colorBg);
+        container.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        snowfallOverlay = new SnowfallOverlayView(this);
+        snowfallOverlay.setDarkTheme(isDarkTheme);
+        snowfallOverlay.setSnowEnabled(isSnowEffective());
+        container.addView(snowfallOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        christmasLightsView = new SnowfallOverlayView.ChristmasLightsView(this);
+        christmasLightsView.setDarkTheme(isDarkTheme);
+        christmasLightsView.setElevation(dp(6));
+        FrameLayout.LayoutParams lightsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48), Gravity.TOP);
+        lightsLp.topMargin = 0;
+        container.addView(christmasLightsView, lightsLp);
+        christmasLightsView.setLightsOn(isLightsEffective(), false);
+
+        xmasCornerPill = new TextView(this);
+        xmasCornerPill.setTextColor(colorOnAccentContainer);
+        xmasCornerPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        xmasCornerPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        xmasCornerPill.setFontFeatureSettings("tnum");
+        xmasCornerPill.setPadding(dp(13), dp(8), dp(13), dp(8));
+        xmasCornerPill.setElevation(dp(4));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(colorAccentContainer);
+        pillBg.setCornerRadius(dp(99));
+        pillBg.setStroke(Math.max(1, dp(1)), isDarkTheme ? 0x33DCEEFF : 0x404C568C);
+        xmasCornerPill.setBackground(pillBg);
+        xmasCornerPill.setOnClickListener(v -> showChristmasGuideDialog());
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        pillLp.rightMargin = dp(18);
+        pillLp.bottomMargin = dp(18);
+        container.addView(xmasCornerPill, pillLp);
+        updateXmasCornerPill();
+
+        return container;
     }
 
     private void addCollapsibleSection(LinearLayout root, String title, String subtitle,
@@ -930,13 +1258,17 @@ public class SettingsActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(14), dp(10), dp(14), dp(10));
+        header.setPadding(dp(16), dp(13), dp(16), dp(13));
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(colorCard);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), colorDivider);
-        header.setBackground(bg);
+        float bigR = dp(22);
+        float smallR = dp(6);
+        bg.setCornerRadii(expandedByDefault
+                ? new float[]{bigR, bigR, bigR, bigR, smallR, smallR, smallR, smallR}
+                : new float[]{bigR, bigR, bigR, bigR, bigR, bigR, bigR, bigR});
+        header.setBackground(withSnowCap(bg, bigR));
+        M3EViews.attachSpringPress(header, 0.975f);
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -968,38 +1300,65 @@ public class SettingsActivity extends Activity {
         chevLp.leftMargin = dp(8);
         header.addView(chevron, chevLp);
 
+        // 内容卡片顶部微收圆角，与折叠头形成 M3E 成组卡片视觉
+        if (content.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) content.getBackground()).setCornerRadii(
+                    new float[]{smallR, smallR, smallR, smallR, bigR, bigR, bigR, bigR});
+        }
+
         LinearLayout.LayoutParams headerLp = matchWrap();
-        headerLp.topMargin = dp(8);
-        headerLp.bottomMargin = dp(6);
+        headerLp.topMargin = dp(10);
+        headerLp.bottomMargin = expandedByDefault ? dp(3) : dp(2);
         root.addView(header, headerLp);
 
         LinearLayout.LayoutParams contentLp = matchWrap();
-        contentLp.bottomMargin = dp(6);
+        contentLp.bottomMargin = dp(4);
         content.setVisibility(expandedByDefault ? View.VISIBLE : View.GONE);
         chevron.setRotation(expandedByDefault ? 0f : -90f);
         root.addView(content, contentLp);
 
         final boolean[] expanded = new boolean[]{expandedByDefault};
+        final float[] currentBottomR = new float[]{expandedByDefault ? smallR : bigR};
+        final ValueAnimator[] cornerAnim = new ValueAnimator[1];
         header.setOnClickListener(v -> {
             expanded[0] = !expanded[0];
             AutoTransition tr = new AutoTransition();
-            tr.setDuration(220L);
-            tr.setInterpolator(new DecelerateInterpolator());
+            tr.setDuration(340L);
+            tr.setInterpolator(M3EViews.springGentle());
             TransitionManager.beginDelayedTransition(root, tr);
+
+            if (cornerAnim[0] != null) cornerAnim[0].cancel();
+            float targetR = expanded[0] ? smallR : bigR;
+            cornerAnim[0] = ValueAnimator.ofFloat(currentBottomR[0], targetR);
+            cornerAnim[0].setDuration(320L);
+            cornerAnim[0].setInterpolator(M3EViews.springGentle());
+            cornerAnim[0].addUpdateListener(a -> {
+                float r = Math.max(0f, (Float) a.getAnimatedValue());
+                currentBottomR[0] = r;
+                bg.setCornerRadii(new float[]{bigR, bigR, bigR, bigR, r, r, r, r});
+                header.invalidate();
+            });
+            cornerAnim[0].start();
+
+            headerLp.bottomMargin = expanded[0] ? dp(3) : dp(2);
+            header.setLayoutParams(headerLp);
 
             content.setVisibility(expanded[0] ? View.VISIBLE : View.GONE);
             chevron.animate()
                     .rotation(expanded[0] ? 0f : -90f)
-                    .setDuration(220L)
-                    .setInterpolator(new DecelerateInterpolator())
+                    .setDuration(320L)
+                    .setInterpolator(M3EViews.springSnappy())
                     .start();
             if (expanded[0]) {
                 content.setAlpha(0f);
-                content.animate().alpha(1f).setDuration(200L).setInterpolator(new DecelerateInterpolator()).start();
+                content.setTranslationY(-dp(8));
+                content.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(320L)
+                        .setInterpolator(M3EViews.springGentle())
+                        .start();
             }
-            header.animate().scaleX(0.985f).scaleY(0.985f).setDuration(70L).withEndAction(
-                    () -> header.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
-            ).start();
         });
     }
 
@@ -1021,18 +1380,21 @@ public class SettingsActivity extends Activity {
         tvVal.setTextColor(colorAccent);
         tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvVal.setFontFeatureSettings("tnum");
         row.addView(tvVal);
         parent.addView(row, matchWrap());
 
-        SeekBar sb = new SeekBar(this);
+        M3EViews.M3ESlider sb = new M3EViews.M3ESlider(this, colorAccent, colorAccentContainer);
         sb.setMax(max);
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        sb.setOnChangeListener(new M3EViews.M3ESlider.OnChangeListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            public void onProgressChanged(M3EViews.M3ESlider slider, int progress, boolean fromUser) {
                 if (fromUser) onProgress.accept(progress);
             }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { onStop.run(); }
+            @Override
+            public void onStopTrackingTouch(M3EViews.M3ESlider slider) {
+                onStop.run();
+            }
         });
         LinearLayout.LayoutParams sbLp = matchWrap();
         sbLp.topMargin = dp(4);
@@ -1048,6 +1410,7 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> onClick.run());
+        M3EViews.attachSpringPress(row, 0.985f);
 
         TextView tv = new TextView(this);
         tv.setText(label);
@@ -1066,7 +1429,8 @@ public class SettingsActivity extends Activity {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.OVAL);
         gd.setColor(color);
-        gd.setStroke(dp(1), colorDivider);
+        int subtleRing = (colorTextPrimary & 0x00FFFFFF) | 0x24000000;
+        gd.setStroke(dp(1), subtleRing);
         swatch.setBackground(gd);
     }
 
@@ -1085,14 +1449,22 @@ public class SettingsActivity extends Activity {
     }
 
     private void showColorModePicker() {
-        String[] labels = new String[]{"跟随系统莫奈取色（推荐）", "自定义颜色", "关闭强调色（纯单色）"};
-        int cur = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 1
-                : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 2 : 0);
+        String[] labels = new String[]{
+                "跟随系统莫奈取色（纯莫奈跨色相分色）",
+                "Pixel 原生融合（推荐：原生语义色 + 莫奈快充/VPN）",
+                "自定义颜色",
+                "关闭强调色（纯单色）"
+        };
+        int cur = GestureConfig.COLOR_MODE_PIXEL_MONET.equals(config.colorMode) ? 1
+                : (GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 2
+                : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 3 : 0));
         new AlertDialog.Builder(this)
                 .setTitle("选择强调色模式")
                 .setSingleChoiceItems(labels, cur, (d, w) -> {
-                    config.colorMode = (w == 1) ? GestureConfig.COLOR_MODE_CUSTOM
-                            : (w == 2 ? GestureConfig.COLOR_MODE_OFF : GestureConfig.COLOR_MODE_MONET);
+                    if (w == 1) config.colorMode = GestureConfig.COLOR_MODE_PIXEL_MONET;
+                    else if (w == 2) config.colorMode = GestureConfig.COLOR_MODE_CUSTOM;
+                    else if (w == 3) config.colorMode = GestureConfig.COLOR_MODE_OFF;
+                    else config.colorMode = GestureConfig.COLOR_MODE_MONET;
                     saveAndBroadcast();
                     d.dismiss();
                 })
@@ -1126,10 +1498,13 @@ public class SettingsActivity extends Activity {
         }
 
         EditText hexInput = new EditText(this);
+        styleFilledInput(hexInput);
         hexInput.setHint("#RRGGBB，例如 #4285F4");
         hexInput.setSingleLine(true);
         hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
-        wrap.addView(hexInput, matchWrap());
+        LinearLayout.LayoutParams hexLp = matchWrap();
+        hexLp.topMargin = dp(4);
+        wrap.addView(hexInput, hexLp);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
@@ -1138,10 +1513,13 @@ public class SettingsActivity extends Activity {
                     try {
                         String raw = hexInput.getText().toString().trim();
                         if (!raw.startsWith("#")) raw = "#" + raw;
+                        if (raw.length() != 7 && raw.length() != 9) {
+                            throw new IllegalArgumentException("hex length");
+                        }
                         int parsed = Color.parseColor(raw);
-                        onPicked.accept(parsed);
+                        onPicked.accept(parsed | 0xFF000000);
                     } catch (Throwable t) {
-                        Toast.makeText(this, "颜色格式无效，请输入 #RRGGBB", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "颜色格式无效，请输入 6 位 #RRGGBB", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -1187,10 +1565,13 @@ public class SettingsActivity extends Activity {
         }
 
         EditText hexInput = new EditText(this);
-        hexInput.setHint("#AARRGGBB 或 #RRGGBB，例如 #55000000");
+        styleFilledInput(hexInput);
+        hexInput.setHint("#RRGGBB 或 #AARRGGBB，例如 #000000");
         hexInput.setSingleLine(true);
-        hexInput.setText(String.format("#%08X", currentColor));
-        wrap.addView(hexInput, matchWrap());
+        hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
+        LinearLayout.LayoutParams hexLp = matchWrap();
+        hexLp.topMargin = dp(4);
+        wrap.addView(hexInput, hexLp);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
@@ -1199,10 +1580,17 @@ public class SettingsActivity extends Activity {
                     try {
                         String raw = hexInput.getText().toString().trim();
                         if (!raw.startsWith("#")) raw = "#" + raw;
+                        if (raw.length() != 7 && raw.length() != 9) {
+                            throw new IllegalArgumentException("hex length");
+                        }
                         int parsed = Color.parseColor(raw);
+                        if (raw.length() == 9) {
+                            int alphaPct = Math.round(Color.alpha(parsed) * 100f / 255f);
+                            config.capsuleFillAlpha = GestureConfig.clampFillAlpha(alphaPct);
+                        }
                         onPicked.accept(parsed);
                     } catch (Throwable t) {
-                        Toast.makeText(this, "颜色格式无效，请输入 #AARRGGBB 或 #RRGGBB", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "颜色格式无效，请输入 6 位 #RRGGBB 或 8 位 #AARRGGBB", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -1226,6 +1614,16 @@ public class SettingsActivity extends Activity {
         return (v > 0 ? "+" : "") + v + " dp";
     }
 
+    private String formatFontWeight(int w) {
+        int cw = GestureConfig.clampFontWeight(w);
+        if (cw <= 400) return "400 常规";
+        if (cw == 500) return "500 中等";
+        if (cw == 600) return "600 半粗";
+        if (cw == 700) return "700 粗体";
+        if (cw == 800) return "800 特粗";
+        return "900 极粗";
+    }
+
     private void addAboutRow(LinearLayout parent, String label, String value, Runnable onClick) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1234,6 +1632,7 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> onClick.run());
+        M3EViews.attachSpringPress(row, 0.985f);
 
         TextView tvLabel = new TextView(this);
         tvLabel.setText(label);
@@ -1252,6 +1651,15 @@ public class SettingsActivity extends Activity {
         tvVal.setGravity(Gravity.END);
         row.addView(tvVal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextColor(colorTextSecondary);
+        arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aLp.leftMargin = dp(6);
+        row.addView(arrow, aLp);
+
         parent.addView(row, matchWrap());
     }
 
@@ -1265,6 +1673,7 @@ public class SettingsActivity extends Activity {
 
     private void showManualThresholdDialog() {
         EditText input = new EditText(this);
+        styleFilledInput(input);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setHint("0 ~ 50（0 表示关闭）");
         input.setText(String.valueOf(config.lowBattThreshold));
@@ -1299,6 +1708,7 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> onClick.run());
+        M3EViews.attachSpringPress(row, 0.985f);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText(title);
@@ -1366,11 +1776,11 @@ public class SettingsActivity extends Activity {
 
     private interface OnSwitchChange { void onChanged(boolean checked); }
 
-    private Switch addSwitchRow(LinearLayout parent, String title, String desc, OnSwitchChange listener) {
+    private M3EViews.M3ESwitch addSwitchRow(LinearLayout parent, String title, String desc, OnSwitchChange listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(4), 0, dp(4));
+        row.setPadding(0, dp(6), 0, dp(6));
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -1389,21 +1799,16 @@ public class SettingsActivity extends Activity {
         dLp.topMargin = dp(2);
         textCol.addView(tvDesc, dLp);
 
-        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tcLp.rightMargin = dp(12);
+        row.addView(textCol, tcLp);
 
-        Switch sw = new Switch(this);
-        sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (buttonView.isPressed()) {
-                listener.onChanged(isChecked);
-            }
-        });
+        M3EViews.M3ESwitch sw = new M3EViews.M3ESwitch(this, colorAccent, colorOnAccent, colorSurfaceHigh, colorOutline);
+        sw.setOnCheckedChangeListener((view, isChecked) -> listener.onChanged(isChecked));
         row.addView(sw);
 
-        row.setOnClickListener(v -> {
-            boolean next = !sw.isChecked();
-            sw.setChecked(next);
-            listener.onChanged(next);
-        });
+        row.setOnClickListener(v -> sw.toggleAnimated());
+        M3EViews.attachSpringPress(row, 0.985f);
         parent.addView(row, matchWrap());
         return sw;
     }
@@ -1487,6 +1892,7 @@ public class SettingsActivity extends Activity {
 
     private void showManualTileDialog(int gestureType) {
         EditText input = new EditText(this);
+        styleFilledInput(input);
         input.setHint("如 wifi、flashlight 或 custom(包名/.服务名)");
         input.setText(gestureType == GESTURE_TAP ? config.tapTileSpec
                 : (gestureType == GESTURE_DOUBLE_TAP ? config.doubleTapTileSpec : config.longTileSpec));
@@ -1685,13 +2091,31 @@ public class SettingsActivity extends Activity {
     }
 
     private void refreshUi() {
+        float segOuter = dp(22);
+        float segInner = dp(10);
         boolean isRing = GestureConfig.STYLE_RING.equals(config.style);
         styleCapsuleBtn.setText(isRing ? "经典胶囊" : "✓ 经典胶囊");
-        styleRingBtn.setText(isRing ? "✓ 开放圆环" : "开放圆环");
-        styleCapsuleBtn.setAlpha(isRing ? 0.55f : 1.0f);
-        styleRingBtn.setAlpha(isRing ? 1.0f : 0.55f);
+        styleRingBtn.setText(isRing ? "✓ 圆环样式" : "圆环样式");
+        M3EViews.styleSegmentedButton(styleCapsuleBtn, !isRing, true,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
+        M3EViews.styleSegmentedButton(styleRingBtn, isRing, false,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
+
+        ringShapeRow.setVisibility(isRing ? View.VISIBLE : View.GONE);
+        boolean isRound = GestureConfig.RING_SHAPE_ROUND.equals(config.ringShapeMode);
+        ringShapeOpenBtn.setText(isRound ? "经典开放圆环" : "✓ 经典开放圆环");
+        ringShapeRoundBtn.setText(isRound ? "✓ 完整正圆" : "完整正圆");
+        M3EViews.styleSegmentedButton(ringShapeOpenBtn, !isRound, true,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
+        M3EViews.styleSegmentedButton(ringShapeRoundBtn, isRound, false,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
+
         scaleSeekBar.setProgress(config.scalePercent - 60);
         scaleValue.setText(config.scalePercent + "%");
+        contentScaleSeekBar.setProgress(GestureConfig.clampContentScale(config.contentScalePercent) - 70);
+        contentScaleValue.setText(config.contentScalePercent + "%");
+        fontWeightSeekBar.setProgress((GestureConfig.clampFontWeight(config.fontWeight) - 400) / 100);
+        fontWeightValue.setText(formatFontWeight(config.fontWeight));
         offsetXSeekBar.setProgress(config.offsetXdp + 36);
         offsetXValue.setText(formatDpOffset(config.offsetXdp));
         offsetYSeekBar.setProgress(config.offsetYdp + 12);
@@ -1702,15 +2126,20 @@ public class SettingsActivity extends Activity {
         boolean useGen = GestureConfig.CELL_DISPLAY_GEN.equals(config.cellDisplayMode);
         cellModeIconBtn.setText(useGen ? "流量图标" : "✓ 流量图标");
         cellModeGenBtn.setText(useGen ? "✓ 显示 4G / 5G" : "显示 4G / 5G");
-        cellModeIconBtn.setAlpha(useGen ? 0.55f : 1.0f);
-        cellModeGenBtn.setAlpha(useGen ? 1.0f : 0.55f);
+        M3EViews.styleSegmentedButton(cellModeIconBtn, !useGen, true,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
+        M3EViews.styleSegmentedButton(cellModeGenBtn, useGen, false,
+                colorAccent, colorOnAccent, colorSurfaceHigh, colorTextPrimary, segOuter, segInner);
 
         lockscreenSwitch.setChecked(config.showOnLockscreen);
         qsHeaderSwitch.setChecked(config.showOnQsHeader);
 
+        boolean pixelMonet = GestureConfig.COLOR_MODE_PIXEL_MONET.equals(config.colorMode);
         boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
-        colorModeValue.setText(customCol ? "自定义颜色" : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色"));
+        colorModeValue.setText(pixelMonet ? "Pixel 原生融合"
+                : (customCol ? "自定义颜色"
+                : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色（纯莫奈）")));
         customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
         setSwatchColor(chargeSwatch, config.customChargeColor);
         setSwatchColor(fastChargeSwatch, config.customFastChargeColor);
@@ -1757,8 +2186,14 @@ public class SettingsActivity extends Activity {
         wavyChargeSwitch.setChecked(config.chargingWavyProgress);
         separatorDotSwitch.setChecked(config.capsuleSeparatorDot);
         dualCellSwitch.setChecked(config.dualCellBattery);
+        singleDataSimSwitch.setChecked(config.singleDataSim);
+        showWifiIconSwitch.setChecked(config.showWifiIcon);
+        showSignalDotsSwitch.setChecked(config.showSignalDots);
+        noSimBottomBatterySwitch.setChecked(config.noSimBottomBattery);
+        if (christmasSnowBadgeSwitch != null) christmasSnowBadgeSwitch.setChecked(config.christmasSnowBadge);
         shadeGlideSwitch.setChecked(config.shadeGlideAnim);
         hideLauncherIconSwitch.setChecked(isLauncherIconHidden());
+        updateXmasCornerPill();
 
         hapticSwitch.setChecked(config.hapticEnabled);
         toastSwitch.setChecked(config.toastEnabled);
@@ -1786,11 +2221,26 @@ public class SettingsActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(colorCard);
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(dp(22));
+        if (xmasSnowEnabled) {
+            bg.setStroke(Math.max(1, dp(1)), isDarkTheme ? 0x26DCEEFF : 0x3393C5FD);
+        }
         card.setBackground(bg);
         int p = dp(16);
         card.setPadding(p, p, p, p);
         return card;
+    }
+
+    private void styleFilledInput(EditText input) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(colorSurfaceHigh);
+        bg.setCornerRadius(dp(16));
+        input.setBackground(bg);
+        input.setTextColor(colorTextPrimary);
+        input.setHintTextColor(colorTextSecondary);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        input.setFontFeatureSettings("tnum");
+        input.setPadding(dp(14), dp(11), dp(14), dp(11));
     }
 
     private TextView createSectionHeader(String text) {
@@ -1805,16 +2255,12 @@ public class SettingsActivity extends Activity {
     private Button createPillButton(String text) {
         Button btn = new Button(this);
         btn.setText(text);
-        btn.setAllCaps(false);
-        btn.setTextColor(colorAccent);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(colorAccentContainer);
-        bg.setCornerRadius(dp(14));
-        btn.setBackground(bg);
-        btn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        btn.setMinHeight(dp(36));
-        btn.setMinimumHeight(dp(36));
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        M3EViews.styleTonalPillButton(btn, colorAccentContainer, colorOnAccentContainer, dp(99));
+        btn.setPadding(dp(16), dp(9), dp(16), dp(9));
+        btn.setMinHeight(dp(38));
+        btn.setMinimumHeight(dp(38));
         return btn;
     }
 
@@ -1851,5 +2297,547 @@ public class SettingsActivity extends Activity {
     private int dp(int value) {
         return (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
+    }
+
+    // ==================== 圣诞特别版 · 5 个互动彩蛋与指南 ====================
+
+    /** 仅在平安夜与圣诞节（12 月 24 日、25 日）开放新彩蛋发现与最终彩蛋跳转。 */
+    private boolean isChristmasEventActive() {
+        Calendar cal = Calendar.getInstance();
+        int month = cal.get(Calendar.MONTH);
+        int day = cal.get(Calendar.DAY_OF_MONTH);
+        return month == Calendar.DECEMBER && (day == 24 || day == 25);
+    }
+
+    private boolean isEggDiscovered(int idx) {
+        return prefs != null && prefs.getBoolean(KEY_XMAS_EGG_PREFIX + idx, false);
+    }
+
+    private boolean canTriggerEgg(int idx) {
+        return isChristmasEventActive() || isEggDiscovered(idx);
+    }
+
+    private boolean isSnowFeatureAvailable() {
+        return isChristmasEventActive() || isEggDiscovered(2);
+    }
+
+    private boolean isSnowEffective() {
+        return isSnowFeatureAvailable() && xmasSnowEnabled;
+    }
+
+    private boolean isLightsFeatureAvailable() {
+        return isChristmasEventActive() || isEggDiscovered(5);
+    }
+
+    private boolean isLightsEffective() {
+        return isLightsFeatureAvailable() && xmasLightsOn;
+    }
+
+    private boolean isHatFeatureAvailable() {
+        return isChristmasEventActive() || isEggDiscovered(5) || config.christmasSnowBadge;
+    }
+
+    private boolean hasAnyUnlockedLocalXmasFeature() {
+        return getDiscoveredEggCount() > 0 || config.christmasSnowBadge;
+    }
+
+    /**
+     * 标记彩蛋已解锁；若在圣诞活动期内刚凑齐 5/5，返回 true 以触发最终彩蛋 3 秒倒计时弹窗。
+     */
+    private boolean markEggDiscovered(int idx) {
+        if (!isChristmasEventActive()) {
+            updateXmasCornerPill();
+            return false;
+        }
+        int before = getDiscoveredEggCount();
+        if (prefs != null) {
+            prefs.edit().putBoolean(KEY_XMAS_EGG_PREFIX + idx, true).apply();
+        }
+        int after = getDiscoveredEggCount();
+        updateXmasCornerPill();
+        return before < 5 && after >= 5;
+    }
+
+    private int getDiscoveredEggCount() {
+        int count = 0;
+        for (int i = 1; i <= 5; i++) {
+            if (isEggDiscovered(i)) count++;
+        }
+        return count;
+    }
+
+    private void updateXmasCornerPill() {
+        if (xmasCornerPill == null) return;
+        boolean active = isChristmasEventActive();
+        int found = getDiscoveredEggCount();
+        if (!active && !hasAnyUnlockedLocalXmasFeature()) {
+            xmasCornerPill.setVisibility(View.GONE);
+            return;
+        }
+        xmasCornerPill.setVisibility(View.VISIBLE);
+        if (active) {
+            xmasCornerPill.setText(found >= 5 ? "🎄 5/5 ✨" : ("🎄 " + found + "/5"));
+        } else {
+            xmasCornerPill.setText("🎄 已留存");
+        }
+    }
+
+    private void openFinalChristmasEgg() {
+        // 圣诞节结束后，任何人都不能再跳转至最终彩蛋网页
+        if (!isChristmasEventActive()) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(XMAS_FINAL_EGG_URL));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开浏览器，请手动访问最终彩蛋链接", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showFinalChristmasEggCountdownDialog() {
+        if (!isChristmasEventActive() || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (finalEggCountdownTimer != null) {
+            finalEggCountdownTimer.cancel();
+            finalEggCountdownTimer = null;
+        }
+        final boolean[] cancelled = new boolean[]{false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🎄 5/5 全部彩蛋已集齐！")
+                .setMessage("恭喜你触发了全部 5 个圣诞彩蛋！\n\n即将跳转浏览器开启最终彩蛋（3 秒后自动跳转）...")
+                .setPositiveButton("立即前往", (d, w) -> {
+                    cancelled[0] = true;
+                    if (finalEggCountdownTimer != null) {
+                        finalEggCountdownTimer.cancel();
+                        finalEggCountdownTimer = null;
+                    }
+                    openFinalChristmasEgg();
+                })
+                .setNegativeButton("暂不跳转", (d, w) -> {
+                    cancelled[0] = true;
+                    if (finalEggCountdownTimer != null) {
+                        finalEggCountdownTimer.cancel();
+                        finalEggCountdownTimer = null;
+                    }
+                })
+                .create();
+
+        dialog.setOnDismissListener(d -> {
+            cancelled[0] = true;
+            if (finalEggCountdownTimer != null) {
+                finalEggCountdownTimer.cancel();
+                finalEggCountdownTimer = null;
+            }
+        });
+        dialog.show();
+
+        finalEggCountdownTimer = new CountDownTimer(3000L, 1000L) {
+            @Override
+            public void onTick(long millisUntilFinished) {
+                if (cancelled[0] || !dialog.isShowing()) return;
+                long sec = Math.max(1L, (millisUntilFinished + 999L) / 1000L);
+                dialog.setMessage("恭喜你触发了全部 5 个圣诞彩蛋！\n\n即将跳转浏览器开启最终彩蛋（" + sec + " 秒后自动跳转）...");
+            }
+
+            @Override
+            public void onFinish() {
+                finalEggCountdownTimer = null;
+                if (cancelled[0] || isFinishing() || isDestroyed()) return;
+                if (dialog.isShowing()) {
+                    try {
+                        dialog.dismiss();
+                    } catch (Throwable ignored) {}
+                }
+                openFinalChristmasEgg();
+            }
+        };
+        finalEggCountdownTimer.start();
+    }
+
+    private void triggerLightHaptic(View v) {
+        try {
+            View target = v != null ? v : getWindow().getDecorView();
+            if (target != null) {
+                target.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // 彩蛋 1：连点 7 次版本号徽章 -> 解锁圣诞红绿金配色方案弹窗
+    private void onVersionBadgeTapped(View v) {
+        if (!canTriggerEgg(1)) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastVerTapMs > 1500L) {
+            verTapCount = 0;
+        }
+        lastVerTapMs = now;
+        verTapCount++;
+        if (verTapCount >= 7) {
+            verTapCount = 0;
+            triggerLightHaptic(v);
+            boolean reachedAllFive = markEggDiscovered(1);
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle("🎄 发现圣诞彩蛋 (1/5)")
+                    .setMessage("你解锁了「圣诞红绿金」限定自定义配色方案！\n\n是否立即应用这套配色？（不会覆盖其他设置，随时可在「颜色设置」中切回莫奈取色）")
+                    .setPositiveButton("应用圣诞配色", (d, w) -> {
+                        config.colorMode = GestureConfig.COLOR_MODE_CUSTOM;
+                        config.customChargeColor = Color.parseColor("#22C55E");
+                        config.customFastChargeColor = Color.parseColor("#F59E0B");
+                        config.customLowBattColor = Color.parseColor("#DC2626");
+                        config.customPowerSaveColor = Color.parseColor("#EAB308");
+                        saveAndBroadcast();
+                        Toast.makeText(this, "已应用圣诞红绿金配色 🎄", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("先不了", null)
+                    .create();
+            if (reachedAllFive) {
+                dlg.setOnDismissListener(d -> showFinalChristmasEggCountdownDialog());
+            }
+            dlg.show();
+        }
+    }
+
+    // 彩蛋 2：摇一摇手机 -> 5 秒暴风雪 + 解锁冬日波浪充电进度弹窗
+    private void onChristmasShakeDetected() {
+        if (isFinishing() || isDestroyed() || !canTriggerEgg(2)) return;
+        if (snowfallOverlay != null) {
+            snowfallOverlay.triggerBlizzard(5000L);
+        }
+        triggerLightHaptic(null);
+        boolean reachedAllFive = markEggDiscovered(2);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("❄️ 暴风雪来袭！(彩蛋 2/5)")
+                .setMessage("你摇出了一场 5 秒冬日暴风雪！\n\n顺便解锁了「冬日动态波浪充电条」推荐，是否立即开启充电波浪进度条？")
+                .setPositiveButton("开启波浪进度", (d, w) -> {
+                    config.chargingWavyProgress = true;
+                    saveAndBroadcast();
+                    Toast.makeText(this, "已开启充电波浪进度条 ❄️", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("保持现状", null)
+                .create();
+        if (reachedAllFive) {
+            dlg.setOnDismissListener(d -> showFinalChristmasEggCountdownDialog());
+        }
+        dlg.show();
+    }
+
+    // 彩蛋 3：长按「重启 SystemUI」按钮（拦截不重启）-> 解锁极简圣诞胶囊预设弹窗
+    private void triggerEgg3LongPressRestart(View v) {
+        if (!canTriggerEgg(3)) return;
+        triggerLightHaptic(v);
+        boolean reachedAllFive = markEggDiscovered(3);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("别慌，长按真的不会炸 🎄 (彩蛋 3/5)")
+                .setMessage("被你发现了！单击才会重启 SystemUI，长按只是藏了个小彩蛋。\n\n是否切换为「极简圣诞胶囊」预设（开启长度自适应 + 隐藏项目间分隔点）？")
+                .setPositiveButton("应用极简预设", (d, w) -> {
+                    config.adaptiveWidth = true;
+                    config.capsuleSeparatorDot = false;
+                    saveAndBroadcast();
+                    Toast.makeText(this, "已应用极简圣诞胶囊预设 🎄", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("保持现状", null)
+                .create();
+        if (reachedAllFive) {
+            dlg.setOnDismissListener(d -> showFinalChristmasEggCountdownDialog());
+        }
+        dlg.show();
+    }
+
+    private Drawable withSnowCap(GradientDrawable baseBg, float radiusPx) {
+        SnowfallOverlayView.SnowCapDrawable cap = new SnowfallOverlayView.SnowCapDrawable(
+                radiusPx,
+                getResources().getDisplayMetrics().density,
+                isDarkTheme,
+                isSnowEffective(),
+                snowCapSeed++
+        );
+        snowCapDrawables.add(cap);
+        return new LayerDrawable(new Drawable[]{baseBg, cap});
+    }
+
+    // 彩蛋 4：位置微调滑块隐藏密码 Y=+12dp, X=+25dp -> 立即自动回弹原坐标并弹窗
+    private void onOffsetSliderReleased() {
+        if (canTriggerEgg(4) && config.offsetYdp == 12 && config.offsetXdp == 25) {
+            config.offsetXdp = savedNormalOffsetX;
+            config.offsetYdp = savedNormalOffsetY;
+            saveAndBroadcast();
+            if (offsetXSeekBar != null) offsetXSeekBar.setProgress(config.offsetXdp + 36);
+            if (offsetYSeekBar != null) offsetYSeekBar.setProgress(config.offsetYdp + 12);
+            if (offsetXValue != null) offsetXValue.setText(formatDpOffset(config.offsetXdp));
+            if (offsetYValue != null) offsetYValue.setText(formatDpOffset(config.offsetYdp));
+            triggerLightHaptic(offsetXSeekBar);
+            boolean reachedAllFive = markEggDiscovered(4);
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle("发现隐藏坐标密码 12·25 🎅 (彩蛋 4/5)")
+                    .setMessage("已自动帮你把 X / Y 坐标还原回原来的位置，完全不用担心胶囊跑偏！\n\n要顺便试试「圆环样式」的圣诞雪球造型吗？")
+                    .setPositiveButton("切换圆环样式", (d, w) -> {
+                        config.style = GestureConfig.STYLE_RING;
+                        saveAndBroadcast();
+                        Toast.makeText(this, "已切换为圆环样式 🎅", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("先不了", null)
+                    .create();
+            if (reachedAllFive) {
+                dlg.setOnDismissListener(d -> showFinalChristmasEggCountdownDialog());
+            }
+            dlg.show();
+        } else {
+            if (config.offsetXdp != 25) {
+                savedNormalOffsetX = config.offsetXdp;
+            }
+            if (config.offsetYdp != 12) {
+                savedNormalOffsetY = config.offsetYdp;
+            }
+            saveAndBroadcast();
+        }
+    }
+
+    // 彩蛋 5：按住顶部「已连接系统界面」淡紫横幅往下拽一小段松手 -> 阻尼回弹 + 咔哒震动 + 顶部垂落圣诞小彩灯（再拽一次关灯）
+    @SuppressLint("ClickableViewAccessibility")
+    private void attachStatusBannerPullGesture(View statusCard) {
+        statusCard.setClickable(true);
+        final float touchSlop = dp(4);
+        final float triggerDist = dp(28);
+        final float maxPull = dp(40);
+        final float[] downY = new float[1];
+        final boolean[] pulling = new boolean[1];
+        final boolean[] armed = new boolean[1];
+
+        statusCard.setOnTouchListener((v, event) -> {
+            if (!canTriggerEgg(5)) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downY[0] = event.getRawY();
+                    pulling[0] = false;
+                    armed[0] = false;
+                    v.animate().cancel();
+                    if (v.getParent() != null) {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getRawY() - downY[0];
+                    if (dy < -dp(10) && !pulling[0]) {
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        return false;
+                    }
+                    if (dy > touchSlop) {
+                        pulling[0] = true;
+                        float damped = (float) (maxPull * (1.0 - Math.exp(-dy / (double) dp(56))));
+                        v.setTranslationY(damped);
+                        if (dy >= triggerDist && !armed[0]) {
+                            armed[0] = true;
+                            try {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            } catch (Throwable ignored) {}
+                        } else if (dy < triggerDist * 0.7f && armed[0]) {
+                            armed[0] = false;
+                        }
+                    } else if (pulling[0]) {
+                        v.setTranslationY(0f);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (v.getParent() != null) {
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    boolean shouldTrigger = (event.getActionMasked() == MotionEvent.ACTION_UP) && armed[0];
+                    v.animate()
+                            .translationY(0f)
+                            .setDuration(380L)
+                            .setInterpolator(M3EViews.springGentle())
+                            .start();
+                    if (shouldTrigger) {
+                        onChristmasLightsPulled(v);
+                    }
+                    pulling[0] = false;
+                    armed[0] = false;
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void onChristmasLightsPulled(View v) {
+        if (!canTriggerEgg(5)) return;
+        triggerLightHaptic(v);
+        xmasLightsOn = !xmasLightsOn;
+        if (prefs != null) {
+            prefs.edit().putBoolean(KEY_XMAS_LIGHTS_ON, xmasLightsOn).apply();
+        }
+        if (christmasLightsView != null) {
+            christmasLightsView.setLightsOn(xmasLightsOn, true);
+        }
+        boolean firstUnlock = !isEggDiscovered(5);
+        boolean reachedAllFive = markEggDiscovered(5);
+        if (firstUnlock && isChristmasEventActive()) {
+            int pick = (int) (Math.abs(SystemClock.uptimeMillis()) % XMAS_BLESSINGS.length);
+            String blessing = XMAS_BLESSINGS[pick];
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle("✨ 圣诞小彩灯已点亮！(彩蛋 5/5)")
+                    .setMessage(blessing + "\n\n页面最顶部已垂落暖黄呼吸闪烁小彩灯（再往下拽一次横幅即可关灯）。\n\n同时解锁了状态栏「迷你圣诞小红帽」，歪戴在胶囊右上角，随时可在右下角 🎄 面板一键开关，是否立即戴上？")
+                    .setPositiveButton("戴上小红帽 🎅", (d, w) -> {
+                        config.christmasSnowBadge = true;
+                        saveAndBroadcast();
+                        Toast.makeText(this, "已给状态栏戴上圣诞小红帽 🎅", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("先不了", null)
+                    .create();
+            if (reachedAllFive) {
+                dlg.setOnDismissListener(d -> showFinalChristmasEggCountdownDialog());
+            }
+            dlg.show();
+        } else {
+            Toast.makeText(this, xmasLightsOn ? "✨ 圣诞小彩灯已点亮" : "🌙 圣诞小彩灯已关闭", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showChristmasGuideDialog() {
+        boolean active = isChristmasEventActive();
+        int found = getDiscoveredEggCount();
+        if (!active && !hasAnyUnlockedLocalXmasFeature()) {
+            return;
+        }
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(12), dp(20), dp(8));
+
+        TextView riddleTv = new TextView(this);
+        riddleTv.setTextColor(colorTextSecondary);
+        riddleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        riddleTv.setLineSpacing(dp(3), 1f);
+
+        if (active) {
+            riddleTv.setText("已发现进度：" + found + " / 5"
+                    + (found >= 5 ? "（已解锁最终彩蛋 ✨）" : "（集齐 5 个解锁最终彩蛋）") + "\n\n"
+                    + (isEggDiscovered(1) ? "✅" : "🔒") + " 彩蛋 1：版本号那块小徽章，多戳几下试试？\n"
+                    + (isEggDiscovered(2) ? "✅" : "🔒") + " 彩蛋 2：晃一晃手机，看看雪会不会下大？\n"
+                    + (isEggDiscovered(3) ? "✅" : "🔒") + " 彩蛋 3：那个让人不太敢乱点的按钮，长按一下好像不会炸？\n"
+                    + (isEggDiscovered(4) ? "✅" : "🔒") + " 彩蛋 4：位置微调滑块里，藏着圣诞节的日期密码（Y 是月，X 是日）\n"
+                    + (isEggDiscovered(5) ? "✅" : "🔒") + " 彩蛋 5：最上面那张淡紫状态横幅，按住往下拽一小段松手试试？\n\n"
+                    + "所有彩蛋触发后都会先弹窗征求同意，绝不会偷偷覆盖原配置。");
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("圣诞节活动已结束，已为你保留当时解锁的本地圣诞功能（未解锁项目与最终彩蛋入口均已关闭）：\n\n");
+            if (isEggDiscovered(1)) sb.append("✅ 圣诞红绿金自定义配色\n");
+            if (isEggDiscovered(2)) sb.append("✅ 界面飘雪、卡片积雪与摇一摇暴风雪\n");
+            if (isEggDiscovered(3)) sb.append("✅ 极简圣诞胶囊预设\n");
+            if (isEggDiscovered(4)) sb.append("✅ 隐藏坐标 12·25 彩蛋\n");
+            if (isEggDiscovered(5) || config.christmasSnowBadge) sb.append("✅ 顶部圣诞小彩灯 / 状态栏圣诞小红帽\n");
+            riddleTv.setText(sb.toString().trim());
+        }
+        body.addView(riddleTv, matchWrap());
+
+        boolean hasSwitch = false;
+        if (isSnowFeatureAvailable()) {
+            body.addView(createDivider());
+            M3EViews.M3ESwitch snowSw = addSwitchRow(body, "界面飘雪与卡片积雪", "开启/关闭设置页飘雪与卡片顶部积雪装饰", checked -> {
+                xmasSnowEnabled = checked;
+                prefs.edit().putBoolean(KEY_XMAS_SNOW_ENABLED, xmasSnowEnabled).apply();
+                if (snowfallOverlay != null) {
+                    snowfallOverlay.setSnowEnabled(isSnowEffective());
+                }
+                for (SnowfallOverlayView.SnowCapDrawable cap : snowCapDrawables) {
+                    cap.setSnowVisible(isSnowEffective());
+                }
+            });
+            snowSw.setChecked(xmasSnowEnabled);
+            hasSwitch = true;
+        }
+
+        if (isLightsFeatureAvailable()) {
+            body.addView(createDivider());
+            M3EViews.M3ESwitch lightsSw = addSwitchRow(body, "顶部暖黄小彩灯", "快捷开关页面最顶部的圣诞灯串", checked -> {
+                xmasLightsOn = checked;
+                prefs.edit().putBoolean(KEY_XMAS_LIGHTS_ON, xmasLightsOn).apply();
+                if (christmasLightsView != null) {
+                    christmasLightsView.setLightsOn(isLightsEffective(), true);
+                }
+            });
+            lightsSw.setChecked(xmasLightsOn);
+            hasSwitch = true;
+        }
+
+        if (isHatFeatureAvailable()) {
+            body.addView(createDivider());
+            M3EViews.M3ESwitch hatSw = addSwitchRow(body, "状态栏圣诞小红帽", "随时给状态栏胶囊右上角戴上或摘下小红帽", checked -> {
+                config.christmasSnowBadge = checked;
+                saveAndBroadcast();
+            });
+            hatSw.setChecked(config.christmasSnowBadge);
+            hasSwitch = true;
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(active ? "🎄 圣诞特别版彩蛋指南" : "🎄 已保留的圣诞本地功能")
+                .setView(sv)
+                .setPositiveButton("关闭", null);
+        if (active) {
+            builder.setNegativeButton("查看剧透攻略", (d, w) -> showSpoilerConfirmStep1());
+            if (found >= 5) {
+                builder.setNeutralButton("前往最终彩蛋 🎄", (d, w) -> showFinalChristmasEggCountdownDialog());
+            }
+        }
+        builder.show();
+    }
+
+    private void showSpoilerConfirmStep1() {
+        if (!isChristmasEventActive()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("真的要看剧透吗？（第 1/3 次确认）")
+                .setMessage("自己摸索彩蛋更有意思哦，确定要直接看剧透攻略吗？")
+                .setPositiveButton("我就要看", (d, w) -> showSpoilerConfirmStep2())
+                .setNegativeButton("算了自己找", null)
+                .show();
+    }
+
+    private void showSpoilerConfirmStep2() {
+        if (!isChristmasEventActive()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("再考虑一下？（第 2/3 次确认）")
+                .setMessage("剧透之后就没有发现彩蛋的惊喜感了，真的不再试一试吗？")
+                .setPositiveButton("真不试了，给我看", (d, w) -> showSpoilerConfirmStep3())
+                .setNegativeButton("好吧再找找", null)
+                .show();
+    }
+
+    private void showSpoilerConfirmStep3() {
+        if (!isChristmasEventActive()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("最后一次机会！（第 3/3 次确认）")
+                .setMessage("点了下面这个按钮，5 个彩蛋的精确触发方式就会全部揭晓，确定继续？")
+                .setPositiveButton("确定揭晓全部攻略", (d, w) -> showFullSpoilerDialog())
+                .setNegativeButton("悬崖勒马", null)
+                .show();
+    }
+
+    private void showFullSpoilerDialog() {
+        if (!isChristmasEventActive()) return;
+        String guide = "1. 连点页面顶部的「v8.0」小徽章 7 次 → 解锁圣诞红绿金自定义配色\n\n"
+                + "2. 在设置页摇一摇手机 → 触发 5 秒暴风雪 + 解锁冬日波浪充电进度\n\n"
+                + "3. 长按「重启 SystemUI」按钮（不会重启） → 解锁极简圣诞胶囊预设\n\n"
+                + "4. 把垂直位置微调 (Y) 拉到 +12dp，再把水平位置微调 (X) 拉到 +25dp 松手（触发后自动还原原坐标） → 解锁圆环雪球样式推荐\n\n"
+                + "5. 按住顶部「已连接系统界面」淡紫横幅往下拽一小段松手 → 阻尼回弹并点亮页面顶部暖黄呼吸闪烁圣诞小彩灯（再拽一次关灯），首次触发弹窗解锁状态栏圣诞小红帽\n\n"
+                + "集齐以上全部 5 个彩蛋后，将自动倒计时 3 秒跳转浏览器开启圣诞最终彩蛋！";
+        new AlertDialog.Builder(this)
+                .setTitle("🎄 圣诞彩蛋全攻略（剧透）")
+                .setMessage(guide)
+                .setPositiveButton("知道了", null)
+                .show();
     }
 }

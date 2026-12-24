@@ -2,6 +2,7 @@ package com.circular.evox;
 
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
@@ -35,6 +36,8 @@ import java.io.OutputStream;
  */
 public class DonateActivity extends Activity {
 
+    private static final String AFDIAN_URL = "https://afdian.com/a/MOUAJMD";
+
     private int colorBg;
     private int colorCard;
     private int colorTextPrimary;
@@ -61,15 +64,15 @@ public class DonateActivity extends Activity {
             colorTextSecondary = Color.parseColor("#9AA0A6");
             colorAccent = lookupColor("system_accent1_200", Color.parseColor("#8AB4F8"));
             colorAccentContainer = lookupColor("system_accent1_700", Color.parseColor("#2A3B54"));
-            colorDivider = Color.parseColor("#2E3138");
+            colorDivider = Color.parseColor("#262930");
         } else {
-            colorBg = lookupColor("system_neutral1_50", Color.parseColor("#F6F7FA"));
+            colorBg = lookupColor("system_neutral1_50", Color.parseColor("#F2F1F7"));
             colorCard = Color.WHITE;
             colorTextPrimary = Color.parseColor("#1A1C1E");
             colorTextSecondary = Color.parseColor("#5F6368");
-            colorAccent = lookupColor("system_accent1_600", Color.parseColor("#1A73E8"));
-            colorAccentContainer = lookupColor("system_accent1_100", Color.parseColor("#D3E3FD"));
-            colorDivider = Color.parseColor("#E3E6EC");
+            colorAccent = lookupColor("system_accent1_600", Color.parseColor("#4C568C"));
+            colorAccentContainer = lookupColor("system_accent1_100", Color.parseColor("#DFE2F7"));
+            colorDivider = Color.parseColor("#E8E7F0");
         }
 
         try {
@@ -151,12 +154,12 @@ public class DonateActivity extends Activity {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(16));
             }
         });
-        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(260), dp(260));
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.WRAP_CONTENT);
         qrLp.gravity = Gravity.CENTER_HORIZONTAL;
         qrCard.addView(qrImg, qrLp);
 
         TextView qrHint = new TextView(this);
-        qrHint.setText("微信扫一扫或保存图片后识别");
+        qrHint.setText("扫码或点击下方前往爱发电主页支持");
         qrHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         qrHint.setTextColor(colorTextSecondary);
         qrHint.setGravity(Gravity.CENTER);
@@ -165,10 +168,29 @@ public class DonateActivity extends Activity {
         hintLp.topMargin = dp(14);
         qrCard.addView(qrHint, hintLp);
 
-        Button saveBtn = createPillButton("保存赞赏码到相册");
+        TextView urlText = new TextView(this);
+        urlText.setText(AFDIAN_URL);
+        urlText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        urlText.setTextColor(colorAccent);
+        urlText.setGravity(Gravity.CENTER);
+        urlText.setPadding(dp(8), dp(6), dp(8), dp(2));
+        urlText.setOnClickListener(v -> openAfdian());
+        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        urlLp.topMargin = dp(2);
+        qrCard.addView(urlText, urlLp);
+
+        Button afdianBtn = createPillButton("前往爱发电主页");
+        LinearLayout.LayoutParams afdianLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        afdianLp.topMargin = dp(14);
+        afdianBtn.setOnClickListener(v -> openAfdian());
+        qrCard.addView(afdianBtn, afdianLp);
+
+        Button saveBtn = createPillButton("将卡片保存至本地");
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.topMargin = dp(18);
+        btnLp.topMargin = dp(10);
         saveBtn.setOnClickListener(v -> saveQrToGallery());
         qrCard.addView(saveBtn, btnLp);
 
@@ -207,14 +229,55 @@ public class DonateActivity extends Activity {
         noteCard.addView(noteBody);
 
         root.addView(noteCard, cardLp);
+
+        // 特别鸣谢卡片
+        LinearLayout thanksCard = createCard();
+        thanksCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+
+        TextView thanksTitle = new TextView(this);
+        thanksTitle.setText("特别鸣谢");
+        thanksTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        thanksTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        thanksTitle.setTextColor(colorTextPrimary);
+        thanksCard.addView(thanksTitle);
+
+        View thanksDiv = new View(this);
+        thanksDiv.setBackgroundColor(colorDivider);
+        LinearLayout.LayoutParams tDivLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
+        tDivLp.topMargin = dp(10);
+        tDivLp.bottomMargin = dp(10);
+        thanksCard.addView(thanksDiv, tDivLp);
+
+        TextView thanksBody = new TextView(this);
+        thanksBody.setText(
+                "感谢以下机油的冰美式支持（排名不分先后）：\n"
+                + "• 爱闹爱睡觉（ed3af）\n"
+                + "• 欲玄心（9f048）\n"
+                + "• ikumamon（79d54）\n"
+                + "• 陌子涵（2f2da）");
+        thanksBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        thanksBody.setLineSpacing(dp(4), 1.0f);
+        thanksBody.setTextColor(colorTextSecondary);
+        thanksCard.addView(thanksBody);
+
+        root.addView(thanksCard, cardLp);
         return scroll;
+    }
+
+    private void openAfdian() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(AFDIAN_URL)));
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开浏览器，请手动访问 " + AFDIAN_URL, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void saveQrToGallery() {
         try {
             Bitmap bmp = BitmapFactory.decodeResource(getResources(), R.drawable.donate_qr);
             if (bmp == null) {
-                Toast.makeText(this, "读取赞赏码失败", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "读取卡片失败", Toast.LENGTH_SHORT).show();
                 return;
             }
             ContentValues cv = new ContentValues();
@@ -226,7 +289,7 @@ public class DonateActivity extends Activity {
             }
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
             if (uri == null) {
-                Toast.makeText(this, "保存失败，请截图后在微信识别", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "保存失败，请截图后扫码识别", Toast.LENGTH_SHORT).show();
                 return;
             }
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
@@ -238,9 +301,9 @@ public class DonateActivity extends Activity {
                 done.put(MediaStore.Images.Media.IS_PENDING, 0);
                 getContentResolver().update(uri, done, null, null);
             }
-            Toast.makeText(this, "已保存到相册（Pictures/CapsuleBar），打开微信扫一扫即可识别", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "已将卡片保存至本地（Pictures/CapsuleBar），扫码即可识别", Toast.LENGTH_LONG).show();
         } catch (Throwable t) {
-            Toast.makeText(this, "保存失败，可直接截图在微信中识别", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "保存失败，可直接截图扫码识别", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -249,7 +312,7 @@ public class DonateActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(colorCard);
-        bg.setCornerRadius(dp(20));
+        bg.setCornerRadius(dp(22));
         card.setBackground(bg);
         return card;
     }
@@ -260,11 +323,7 @@ public class DonateActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(colorAccent);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(colorAccentContainer);
-        bg.setCornerRadius(dp(999));
-        b.setBackground(bg);
+        M3EViews.styleTonalPillButton(b, colorAccentContainer, colorAccent, dp(999));
         b.setPadding(dp(18), dp(11), dp(18), dp(11));
         b.setMinHeight(0);
         b.setMinimumHeight(0);
