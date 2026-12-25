@@ -179,7 +179,7 @@ public class CircularStatusView extends View {
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTypeface(resolveCellularGenTypeface());
         textPaint.setFakeBoldText(false);
-        textPaint.setFontFeatureSettings("tnum");
+        textPaint.setFontFeatureSettings("pnum");
     }
 
     public void applyVisualConfig(GestureConfig cfg) {
@@ -1558,22 +1558,15 @@ public class CircularStatusView extends View {
         textPaint.setFakeBoldText(false);
         textPaint.setTextSize(textSize);
         String raw = (text != null) ? text : "";
-        String norm = normalizeDigitsForWidth(raw);
-        float advW = Math.max(textPaint.measureText(raw), textPaint.measureText(norm));
-        Rect rRaw = new Rect();
-        Rect rNorm = new Rect();
+        float advW = textPaint.measureText(raw);
+        Rect r = new Rect();
         try {
-            textPaint.getTextBounds(raw, 0, raw.length(), rRaw);
-            textPaint.getTextBounds(norm, 0, norm.length(), rNorm);
+            textPaint.getTextBounds(raw, 0, raw.length(), r);
         } catch (Throwable ignored) {
-            rRaw.set(0, 0, 0, 0);
-            rNorm.set(0, 0, 0, 0);
+            r.set(0, 0, 0, 0);
         }
-        // 按等宽数字归一化后的纯字形墨迹宽度测量，消除数字跳动并保持分隔点间距均衡
-        float inkW = Math.max(
-                (rRaw.width() > 0) ? rRaw.width() : advW,
-                (rNorm.width() > 0) ? rNorm.width() : advW
-        );
+        // 直接按实际文本的纯字形墨迹宽度测量，不额外追加留白，避免文字与分隔点间距大于图标
+        float inkW = (r.width() > 0) ? r.width() : advW;
         float w = Math.min(advW, inkW);
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
