@@ -1,15 +1,21 @@
 # CapsuleBar
 
-**Android 状态栏聚合胶囊 & 圆环 Xposed 模块 · Modern Xposed API 101+**  
-*An all-in-one Android status bar capsule & ring Xposed module built on Modern Xposed API 101+ (libxposed)*
+<p align="center">
+  <strong>Android 状态栏聚合胶囊 & 圆环 Xposed 模块 · Modern Xposed API 101+</strong><br>
+  <em>An all-in-one Android status bar capsule & ring Xposed module built on Modern Xposed API 101+ (libxposed)</em>
+</p>
 
-[https://img.shields.io/badge/Version-v8.1-blue?style=flat-square]
-[https://img.shields.io/badge/Android-12--17-green?style=flat-square]
-[https://img.shields.io/badge/Xposed-API%20101%2B-purple?style=flat-square]
-[https://img.shields.io/badge/UI-Material%203%20Expressive-teal?style=flat-square]
-[https://img.shields.io/badge/License-MIT-orange?style=flat-square]
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/Version-v8.1-blue?style=flat-square">
+  <img alt="Android" src="https://img.shields.io/badge/Android-12--17-green?style=flat-square">
+  <img alt="Xposed API" src="https://img.shields.io/badge/Xposed-API%20101%2B-purple?style=flat-square">
+  <img alt="UI" src="https://img.shields.io/badge/UI-Material%203%20Expressive-teal?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-orange?style=flat-square">
+</p>
 
-[简体中文](#简体中文) · [English](#english)
+<p align="center">
+  <a href="#简体中文">简体中文</a> · <a href="#english">English</a>
+</p>
 
 ---
 
@@ -63,6 +69,106 @@ CapsuleBar 采用模块化派系分流架构，按系统状态栏实现自动识
 项目无需 Android Studio 或 Gradle，仅依赖 `aapt2` + `javac` + `d8`/`r8`，在 **Termux、Linux 或 macOS** 下即可一键完成编译与签名打包：
 
 ```bash
-git clone [https://github.com/MOUAJMD/CapsuleBar.git](https://github.com/MOUAJMD/CapsuleBar.git)
+git clone https://github.com/MOUAJMD/CapsuleBar.git
 cd CapsuleBar
 bash BUILD.sh
+```
+
+### 反馈与交流
+
+- **Bug 反馈 / 机型适配**：提交 [Tally 反馈表单](https://tally.so/r/9N1BlK) 或 [GitHub Issues](https://github.com/MOUAJMD/CapsuleBar/issues)（建议附上设置页导出的诊断日志 `.txt`）
+- **酷安动态**：`@C_AJMD_W`
+
+### 维护者与贡献者
+
+- **[@MOUAJMD](https://github.com/MOUAJMD)**（酷安 `@C_AJMD_W`）— 项目作者与核心维护
+- **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS 适配维护
+- **[@LntanoMinecraft](https://github.com/LntanoMinecraft)**（Lntano N_Station）— Android 17 / Pixel 适配维护与视觉优化
+- **[@xbebhxx3](https://github.com/xbebhxx3)** — HyperOS 适配维护
+
+### 自愿赞助
+
+CapsuleBar 永久免费开源，无任何付费墙或功能限制。如果这个模块对你有帮助，欢迎自愿请作者喝一杯冰美式：
+
+- **爱发电**：[https://afdian.com/a/MOUAJMD](https://afdian.com/a/MOUAJMD)
+
+### 免责声明
+
+玩机有风险，作者仅保证软件不会故意留下后门或恶性 Bug；使用后因为机型不同、系统版本差异等造成的问题，作者概不负责。使用前请做好数据备份并了解救砖方式。
+
+### 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
+
+---
+
+## English
+
+**CapsuleBar** is an open-source Android status bar Xposed module built on **Modern Xposed API 101+ (`libxposed`)**. It consolidates scattered system status indicators—battery, cellular signal, network state, and everyday toggles—into a single, minimalist **Capsule** or **Ring** indicator.
+
+Built entirely on native Android Framework rendering with a zero-dependency **Material 3 Expressive** settings UI (featuring real-time GPU frosted top-bar blur), CapsuleBar avoids Jetpack and MaterialX bloat to stay lightweight while supporting **Android 12–17** across stock and OEM ROMs.
+
+### Key Features
+
+- **Dual Styles: Classic Capsule & Ring**
+  - **Classic Capsule**: Outer battery progress track (with optional segmented charging wave animation and smooth unfilled track), content-driven adaptive width, and stabilized power/speed slot widths to prevent jitter. Freely pick and reorder internal slots (cellular generation, Wi-Fi, battery percentage, charging/discharging wattage with dual-cell & high-power support, real-time upload/download speed, Bluetooth, NFC, ringer mode, alarm, location, DND, hotspot, battery temperature, airplane mode, etc.) alongside dual-SIM signal dots, independent Wi-Fi/signal toggles, and an optional no-SIM bottom battery readout.
+  - **Ring Style**: Switch between an open-arc ring or a closed full circle with a customizable center slot (battery percentage or status icon). Native system icons not folded into the ring are automatically restored.
+- **Visuals, Typography & Burn-In Protection**
+  - **Flexible Color Modes**: Dynamic Monet theming, Pixel-style battery Monet colors, custom HEX colors with opacity presets, and native system tinting with automatic light/dark contrast adaptation on both the status bar and lockscreen.
+  - **Font Sync & Consistent Cross-ROM Weight**: Mirrors your ROM's status bar clock typeface with **unified 6-level text & icon stroke thickness (`400–900`)** rendered consistently across all ROMs, plus overall scale (`60%–150%`), inner content scale, and X/Y offset micro-tuning.
+  - **OLED Burn-In Protection**: Subtle `onDraw`-level orbital pixel shifting to minimize static outline burn-in.
+  - **Native M3E Settings UI**: Hardware-accelerated GPU top-bar blur on Android 12+ (`RenderNode` + `RenderEffect`) for smooth visual depth.
+- **Gestures & Quick Settings Tile Integration**
+  - Bind single-tap, double-tap, long-press, or swipe gestures on the capsule/ring to system actions or any existing Quick Settings tile on your device.
+  - Independent toggles for lockscreen and Quick Settings header coverage, with automatic Always-On Display (AOD) exclusion.
+- **Built-In Diagnostic Logging & Export**
+  - Inspect device info, Xposed framework details, active ROM family & hook hits, live state snapshot, and SystemUI runtime logs directly from **Settings → About → Diagnostic Log**, with one-tap Copy, Share, or `.txt` export for streamlined troubleshooting.
+
+### Supported ROM Families (Android 12–17)
+
+CapsuleBar uses a modular family router to isolate OEM-specific SystemUI differences:
+
+| Family Class | Target ROMs / Status Bar Stack |
+| --- | --- |
+| `AospComposeFamily` | Pixel / AOSP Android 16–17 Compose status bar |
+| `AospViewFamily` | AOSP / LineageOS / Evolution X View-based status bar |
+| `OplusFamily` | ColorOS / OxygenOS / Realme UI |
+| `HyperOsFamily` | Xiaomi HyperOS (including plugin header & shade support) |
+| `MiuiFamily` | Xiaomi MIUI 13 / 14 |
+| `OriginOsFamily` | vivo OriginOS (including lockscreen plugin battery hiding) |
+| `OneUiFamily` | Samsung One UI |
+| `FlymeFamily` | Meizu Flyme 12.7+ |
+| `NubiaFamily` | Nubia / MyOS |
+
+### Quick Start
+
+1. Install the `CapsuleBar` APK and enable it in LSPosed (or any framework supporting **Modern Xposed API 101+**).
+2. Enable scope for **System UI (`com.android.systemui`)**.
+3. Open CapsuleBar to configure style, slots, colors, thickness, and gestures, then tap **Restart SystemUI** (or reboot).
+
+### Building Locally
+
+No Android Studio or Gradle required—build and sign directly on **Termux, Linux, or macOS** using `aapt2`, `javac`, and `d8`/`r8`:
+
+```bash
+git clone https://github.com/MOUAJMD/CapsuleBar.git
+cd CapsuleBar
+bash BUILD.sh
+```
+
+### Contributors & Support
+
+- **[@MOUAJMD](https://github.com/MOUAJMD)** — Project Author & Core Maintainer
+- **[@uuuddddl](https://github.com/uuuddddl)** — OxygenOS / ColorOS Maintainer
+- **[@LntanoMinecraft](https://github.com/LntanoMinecraft)** (Lntano N_Station) — Android 17 / Pixel Maintainer & Visual Polish
+- **[@xbebhxx3](https://github.com/xbebhxx3)** — HyperOS Maintainer
+- **Bug Reports & Device Feedback**: [Tally Feedback Form](https://tally.so/r/9N1BlK) / [GitHub Issues](https://github.com/MOUAJMD/CapsuleBar/issues) (attaching the exported `.txt` diagnostic log is recommended)
+- **Voluntary Support**: CapsuleBar is permanently free and open-source with no paywalls. Voluntary tips are welcome on [Afdian](https://afdian.com/a/MOUAJMD).
+
+### Disclaimer
+
+System modification carries inherent risks. The authors only guarantee that no intentional backdoors or malicious bugs are included and assume no responsibility for issues caused by specific devices, custom ROMs, or system updates.
+
+### License
+
+Licensed under the [MIT License](LICENSE).
