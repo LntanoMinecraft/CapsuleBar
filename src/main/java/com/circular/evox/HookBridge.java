@@ -9,7 +9,11 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Modern Xposed API 101+ (libxposed 拦截器链模型) 封装桥接层。
@@ -17,6 +21,9 @@ import java.util.List;
 public final class HookBridge {
 
     private static volatile XposedInterface sModule;
+    private static volatile String sActiveFamilySummary = "未初始化";
+    private static final int MAX_DIAG_LINES = 300;
+    private static final ArrayDeque<String> sDiagRing = new ArrayDeque<>(MAX_DIAG_LINES);
 
     public static final class HookParam {
         public final Executable executable;
@@ -56,12 +63,62 @@ public final class HookBridge {
     }
 
     public static void log(String msg) {
+        if (msg != null) {
+            appendDiagLine(msg);
+        }
         XposedInterface m = sModule;
         if (m != null) {
             try {
                 m.log(Log.INFO, "CapsuleBar", msg);
             } catch (Throwable ignored) {}
         }
+    }
+
+    private static void appendDiagLine(String msg) {
+        try {
+            String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+            String line = ts + " " + msg;
+            synchronized (sDiagRing) {
+                if (sDiagRing.size() >= MAX_DIAG_LINES) {
+                    sDiagRing.removeFirst();
+                }
+                sDiagRing.addLast(line);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void setActiveFamilySummary(String summary) {
+        if (summary != null && !summary.isEmpty()) {
+            sActiveFamilySummary = summary;
+        }
+    }
+
+    public static String getActiveFamilySummary() {
+        return sActiveFamilySummary;
+    }
+
+    public static String getFrameworkInfo() {
+        XposedInterface m = sModule;
+        if (m == null) return "未知 (sModule=null)";
+        try {
+            return m.getFrameworkName() + " " + m.getFrameworkVersion()
+                    + " (" + m.getFrameworkVersionCode() + ") / API " + m.getApiVersion();
+        } catch (Throwable t) {
+            return "读取失败 (" + t.getClass().getSimpleName() + ")";
+        }
+    }
+
+    public static String getDiagnosticLogSnapshot() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (sDiagRing) {
+            if (sDiagRing.isEmpty()) {
+                return "(暂无 SystemUI 运行日志)";
+            }
+            for (String line : sDiagRing) {
+                sb.append(line).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     public static SharedPreferences getRemotePreferences(String group) {

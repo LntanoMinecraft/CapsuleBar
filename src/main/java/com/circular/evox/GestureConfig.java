@@ -18,9 +18,12 @@ public final class GestureConfig {
     public static final String ACTION_CONFIG_CHANGED = "com.circular.evox.ACTION_CONFIG_CHANGED";
     public static final String ACTION_REQUEST_TILES = "com.circular.evox.ACTION_REQUEST_TILES";
     public static final String ACTION_TILES_RESULT = "com.circular.evox.ACTION_TILES_RESULT";
+    public static final String ACTION_REQUEST_DIAG_LOG = "com.circular.evox.ACTION_REQUEST_DIAG_LOG";
+    public static final String ACTION_DIAG_LOG_RESULT = "com.circular.evox.ACTION_DIAG_LOG_RESULT";
 
     public static final String EXTRA_TILE_SPECS = "tile_specs";
     public static final String EXTRA_TILE_LABELS = "tile_labels";
+    public static final String EXTRA_DIAG_LOG_TEXT = "diag_log_text";
 
     // 手势 Preference Keys
     public static final String KEY_TAP_ACTION = "tap_action";

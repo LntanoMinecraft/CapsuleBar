@@ -76,6 +76,12 @@ public final class OriginOsFamily extends BaseViewFamily {
                         "com.vivo.systemui.statusbar.phone.VivoKeyguardStatusBarView"
                 )
                 .addKeyguardClassKeywords("VivoKeyguardStatusBarView")
+                .addKeyguardBatteryIdNames(
+                        "vivo_keyguard_battery_level_and_arrow_view",
+                        "vivo_keyguard_battery_view",
+                        "vivo_keyguard_battery",
+                        "vivo_battery_level_and_arrow_view"
+                )
                 // 5. OriginOS 控制中心 / 分栏控制中心 / 下拉通知顶栏区域关键字（避免误挂载到左侧运营商文字区域）
                 .addQsHeaderClassKeywords(
                         "VivoQsStatusContainer",

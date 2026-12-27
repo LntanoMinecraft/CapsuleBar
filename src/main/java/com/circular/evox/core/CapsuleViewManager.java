@@ -208,6 +208,9 @@ public final class CapsuleViewManager {
             SharedPreferences sp = HookBridge.getRemotePreferences(GestureConfig.PREFS_NAME);
             if (sp != null) {
                 readConfigFromPrefs(sp);
+                if (sp.contains(GestureConfig.KEY_TAP_ACTION) || sp.contains(GestureConfig.KEY_STYLE)) {
+                    sysuiCacheLoaded = true;
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -690,6 +693,7 @@ public final class CapsuleViewManager {
         IntentFilter filter = new IntentFilter();
         filter.addAction(GestureConfig.ACTION_CONFIG_CHANGED);
         filter.addAction(GestureConfig.ACTION_REQUEST_TILES);
+        filter.addAction(GestureConfig.ACTION_REQUEST_DIAG_LOG);
         filter.addAction(Intent.ACTION_USER_UNLOCKED);
         filter.addAction(Intent.ACTION_USER_PRESENT);
 
@@ -703,6 +707,8 @@ public final class CapsuleViewManager {
                     applyConfigToActiveViews();
                 } else if (GestureConfig.ACTION_REQUEST_TILES.equals(act)) {
                     tileBridge.sendLiveTilesReply(ctx);
+                } else if (GestureConfig.ACTION_REQUEST_DIAG_LOG.equals(act)) {
+                    sendDiagnosticLogReply(ctx);
                 } else if (Intent.ACTION_USER_UNLOCKED.equals(act)) {
                     boolean reloaded = false;
                     try {
@@ -732,6 +738,65 @@ public final class CapsuleViewManager {
         } catch (Throwable t) {
             controlReceiverRegistered = false;
             HookBridge.log("CapsuleBar control receiver fail: " + t);
+        }
+    }
+
+    private void sendDiagnosticLogReply(Context ctx) {
+        if (ctx == null) return;
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("=== CapsuleBar 诊断报告 ===\n");
+            sb.append("版本: v8.1 (115) · API 101\n");
+            sb.append("设备: ").append(Build.BRAND).append(" ").append(Build.MODEL)
+                    .append(" (").append(Build.DEVICE).append(")\n");
+            sb.append("系统: Android ").append(Build.VERSION.RELEASE)
+                    .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+            sb.append("构建: ").append(Build.DISPLAY).append("\n");
+            sb.append("框架: ").append(HookBridge.getFrameworkInfo()).append("\n");
+            sb.append("派系: ").append(HookBridge.getActiveFamilySummary()).append("\n");
+
+            List<CircularStatusView> views = getActiveViewsSnapshot();
+            sb.append("活跃视图 (").append(views.size()).append("):\n");
+            int[] loc = new int[2];
+            for (int i = 0; i < views.size(); i++) {
+                CircularStatusView v = views.get(i);
+                Object t = v.getTag();
+                String tagStr = (t != null) ? t.toString().replace("circular_status_view_", "") : "null";
+                int vis = v.getVisibility();
+                String visStr = (vis == View.VISIBLE) ? "VIS" : (vis == View.INVISIBLE ? "INVIS" : "GONE");
+                String parentStr = (v.getParent() != null) ? v.getParent().getClass().getSimpleName() : "null";
+                loc[0] = 0; loc[1] = 0;
+                try { v.getLocationOnScreen(loc); } catch (Throwable ignored) {}
+                sb.append("  - ").append(tagStr)
+                        .append(" [").append(visStr)
+                        .append(", att=").append(v.isAttachedToWindow())
+                        .append(", ").append(v.getWidth()).append("x").append(v.getHeight())
+                        .append(", @(").append(loc[0]).append(",").append(loc[1]).append(")")
+                        .append(", parent=").append(parentStr).append("]\n");
+            }
+            sb.append("锁屏状态: keyguardShowing=").append(keyguardShowing)
+                    .append(" shadeExpansion=").append(String.format(java.util.Locale.US, "%.2f", shadeExpansion)).append("\n");
+            sb.append("实时快照: ").append(state.formatDiagSummary()).append("\n");
+            sb.append("当前配置: style=").append(config.style)
+                    .append(" colorMode=").append(config.colorMode)
+                    .append(" fontWeight=").append(config.fontWeight)
+                    .append(" adaptive=").append(config.adaptiveWidth)
+                    .append(" lockscreen=").append(config.showOnLockscreen)
+                    .append(" shade=").append(config.showOnQsHeader)
+                    .append(" cacheLoaded=").append(sysuiCacheLoaded).append("\n");
+            if (!views.isEmpty()) {
+                sb.append("字体探测: ").append(views.get(0).formatFontDiag()).append("\n");
+            }
+            sb.append("\n");
+            sb.append("=== SystemUI 运行日志 ===\n");
+            sb.append(HookBridge.getDiagnosticLogSnapshot());
+
+            Intent reply = new Intent(GestureConfig.ACTION_DIAG_LOG_RESULT);
+            reply.setPackage("com.circular.evox");
+            reply.putExtra(GestureConfig.EXTRA_DIAG_LOG_TEXT, sb.toString());
+            ctx.sendBroadcast(reply);
+        } catch (Throwable t) {
+            HookBridge.log("sendDiagnosticLogReply fail: " + t);
         }
     }
 

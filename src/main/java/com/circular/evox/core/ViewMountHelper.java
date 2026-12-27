@@ -776,6 +776,12 @@ public final class ViewMountHelper {
         Context ctx = kgView.getContext();
         for (String idName : desc.keyguardBatteryIdNames) {
             int resId = ctx.getResources().getIdentifier(idName, "id", "com.android.systemui");
+            if (resId == 0 && ctx.getPackageName() != null && !"com.android.systemui".equals(ctx.getPackageName())) {
+                resId = ctx.getResources().getIdentifier(idName, "id", ctx.getPackageName());
+            }
+            if (resId == 0 && idName.startsWith("vivo_")) {
+                resId = ctx.getResources().getIdentifier(idName, "id", "com.vivo.systemuiplugin");
+            }
             if (resId != 0) {
                 View found = kgView.findViewById(resId);
                 if (found != null && !CapsuleViewManager.isOurCapsuleView(found)) {
@@ -784,7 +790,29 @@ public final class ViewMountHelper {
             }
         }
         if (kgView instanceof ViewGroup) {
+            hideMatchingKeyguardIdViewsRecursive((ViewGroup) kgView, desc.keyguardBatteryIdNames);
             purgeNativeChildrenRecursive((ViewGroup) kgView);
+        }
+    }
+
+    private void hideMatchingKeyguardIdViewsRecursive(ViewGroup vg, java.util.Set<String> idNames) {
+        if (vg == null || idNames == null || idNames.isEmpty()) return;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View child = vg.getChildAt(i);
+            if (child == null || CapsuleViewManager.isOurCapsuleView(child)) continue;
+            int id = child.getId();
+            if (id != View.NO_ID) {
+                try {
+                    String entry = child.getResources().getResourceEntryName(id);
+                    if (idNames.contains(entry)) {
+                        enforceHiddenBatteryView(child);
+                        continue;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (child instanceof ViewGroup) {
+                hideMatchingKeyguardIdViewsRecursive((ViewGroup) child, idNames);
+            }
         }
     }
 

@@ -156,6 +156,8 @@ public class CircularStatusView extends View {
     private Typeface cachedCellularGenTypeface = null;
     private Typeface cachedClockBaseRef = null;
     private String cachedClockVarRef = null;
+    private String cachedResolvedVariation = null;
+    private static final float CUSTOM_WEIGHT_STROKE_STEP = 0.025f;
     private int cachedCellularGenWeightAdj = Integer.MIN_VALUE;
     private int cachedCustomFontWeight = Integer.MIN_VALUE;
     private static volatile Typeface capturedClockBaseTypeface = null;
@@ -177,7 +179,7 @@ public class CircularStatusView extends View {
         fillPaint.setStyle(Paint.Style.FILL);
 
         textPaint.setTextAlign(Paint.Align.LEFT);
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setFontFeatureSettings("pnum");
     }
@@ -218,13 +220,15 @@ public class CircularStatusView extends View {
         this.capsuleSeparatorDot = cfg.capsuleSeparatorDot;
         this.singleDataSim = cfg.singleDataSim;
         this.contentScalePercent = GestureConfig.clampContentScale(cfg.contentScalePercent);
-        this.fontWeight = GestureConfig.clampFontWeight(cfg.fontWeight);
+        int newFontWeight = GestureConfig.clampFontWeight(cfg.fontWeight);
+        if (this.fontWeight != newFontWeight) layoutChanged = true;
+        this.fontWeight = newFontWeight;
         this.ringShapeMode = cfg.ringShapeMode != null ? cfg.ringShapeMode : GestureConfig.RING_SHAPE_OPEN;
         this.showWifiIcon = cfg.showWifiIcon;
         this.showSignalDots = cfg.showSignalDots;
         this.noSimBottomBattery = cfg.noSimBottomBattery;
         this.christmasSnowBadge = cfg.christmasSnowBadge;
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         syncWaveAnimator();
         this.hapticEnabled = cfg.hapticEnabled;
         this.hasGestureActive = cfg.hasAnyGesture();
@@ -921,7 +925,7 @@ public class CircularStatusView extends View {
 
         if (!sAliveLogged) {
             sAliveLogged = true;
-            HookBridge.log("CapsuleBar ALIVE v114 (v8.0 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
+            HookBridge.log("CapsuleBar ALIVE v115 (v8.1 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
         }
 
         try {
@@ -1400,12 +1404,12 @@ public class CircularStatusView extends View {
         String pctText = batteryLevel + "%";
         Typeface prevTf = textPaint.getTypeface();
         boolean prevFb = textPaint.isFakeBoldText();
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(color);
         textPaint.setTextSize(textSize);
-        textPaint.setStyle(Paint.Style.FILL);
+        applyWeightStrokeForSize(textSize);
         Rect r = new Rect();
         try { textPaint.getTextBounds(pctText, 0, pctText.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -1414,6 +1418,7 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(pctText, x, baseline, textPaint);
+        resetTextWeightStroke();
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
     }
@@ -1554,7 +1559,7 @@ public class CircularStatusView extends View {
         Typeface prevTf = textPaint.getTypeface();
         boolean prevFb = textPaint.isFakeBoldText();
         float prevSize = textPaint.getTextSize();
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextSize(textSize);
         String raw = (text != null) ? text : "";
@@ -1567,7 +1572,12 @@ public class CircularStatusView extends View {
         }
         // 直接按实际文本的纯字形墨迹宽度测量，不额外追加留白，避免文字与分隔点间距大于图标
         float inkW = (r.width() > 0) ? r.width() : advW;
-        float w = Math.min(advW, inkW);
+        float strokePad = 0f;
+        int curWeight = GestureConfig.clampFontWeight(this.fontWeight);
+        if (curWeight > 400 && textSize > 0f) {
+            strokePad = textSize * CUSTOM_WEIGHT_STROKE_STEP * ((curWeight - 400) / 100f);
+        }
+        float w = Math.min(advW, inkW) + strokePad;
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
         textPaint.setTextSize(prevSize);
@@ -1620,7 +1630,7 @@ public class CircularStatusView extends View {
             if (cachedClockBaseRef != sharedTf
                     || !java.util.Objects.equals(cachedClockVarRef, capturedClockFontVariation)) {
                 cachedCellularGenTypeface = null;
-                textPaint.setTypeface(resolveCellularGenTypeface());
+                applyCurrentTextTypeface();
             }
             return;
         }
@@ -1687,7 +1697,7 @@ public class CircularStatusView extends View {
             capturedClockFontVariation = foundVar;
             capturedClockBaseTypeface = foundTf;
             cachedCellularGenTypeface = null; // 强制刷新缓存字形
-            textPaint.setTypeface(resolveCellularGenTypeface());
+            applyCurrentTextTypeface();
         }
     }
 
@@ -1717,48 +1727,101 @@ public class CircularStatusView extends View {
         return null;
     }
 
-    private Typeface resolveCellularGenTypeface() {
-        int weightAdj = 0;
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
+    private void applyCurrentTextTypeface() {
+        Typeface tf = resolveCellularGenTypeface();
+        textPaint.setTypeface(tf);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
             try {
-                android.content.res.Configuration cfg = getResources().getConfiguration();
-                if (cfg != null && cfg.fontWeightAdjustment != android.content.res.Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
-                    weightAdj = cfg.fontWeightAdjustment;
-                }
+                textPaint.setFontVariationSettings(cachedResolvedVariation);
             } catch (Throwable ignored) {}
         }
+    }
+
+    private void applyWeightStrokeForSize(float textSize) {
         int targetWeight = GestureConfig.clampFontWeight(this.fontWeight);
+        if (targetWeight > 400 && textSize > 0f) {
+            float steps = (targetWeight - 400) / 100f;
+            textPaint.setStyle(Paint.Style.FILL_AND_STROKE);
+            textPaint.setStrokeJoin(Paint.Join.ROUND);
+            textPaint.setStrokeCap(Paint.Cap.ROUND);
+            textPaint.setStrokeWidth(textSize * CUSTOM_WEIGHT_STROKE_STEP * steps);
+        } else {
+            textPaint.setStyle(Paint.Style.FILL);
+            textPaint.setStrokeWidth(0f);
+        }
+    }
+
+    private void resetTextWeightStroke() {
+        textPaint.setStyle(Paint.Style.FILL);
+        textPaint.setStrokeWidth(0f);
+    }
+
+    private float getIconStrokeScale() {
+        // 400 -> 0.85x, 500 -> 0.94x, 600 -> 1.03x, 700 -> 1.12x, 800 -> 1.21x, 900 -> 1.30x
+        int targetWeight = GestureConfig.clampFontWeight(this.fontWeight);
+        float steps = (targetWeight - 400) / 100f;
+        return 0.85f + 0.09f * steps;
+    }
+
+    public String formatFontDiag() {
+        int w = GestureConfig.clampFontWeight(this.fontWeight);
+        float ratio = CUSTOM_WEIGHT_STROKE_STEP * ((w - 400) / 100f);
+        return "w=" + w
+                + " mode=custom_stroke"
+                + " ratio=" + String.format(java.util.Locale.US, "%.3f", ratio)
+                + " capVar=" + capturedClockFontVariation
+                + " resVar=" + cachedResolvedVariation;
+    }
+
+    private Typeface resolveCellularGenTypeface() {
+        // 统一锁定 400 基底字重，彻底规避不同 ROM/字体的字重轴差异及 700->800 伪粗体跳变；
+        // 400~900 全部由 applyWeightStrokeForSize 的 FILL_AND_STROKE 圆角描边平滑控制粗细。
+        int weightAdj = 0;
+        int baseWeight = 400;
         Typeface sharedBaseTf = capturedClockBaseTypeface;
         String sharedClockVar = capturedClockFontVariation;
         Typeface baseTf = (sharedBaseTf != null) ? sharedBaseTf : Typeface.DEFAULT;
         if (cachedCellularGenTypeface != null
                 && cachedCellularGenWeightAdj == weightAdj
-                && cachedCustomFontWeight == targetWeight
+                && cachedCustomFontWeight == baseWeight
                 && cachedClockBaseRef == baseTf
                 && java.util.Objects.equals(cachedClockVarRef, sharedClockVar)) {
             return cachedCellularGenTypeface;
         }
-        int weight = Math.max(100, Math.min(1000, targetWeight + weightAdj));
         Typeface tf;
         if (android.os.Build.VERSION.SDK_INT >= 28) {
-            tf = Typeface.create(baseTf, weight, false);
+            tf = Typeface.create(baseTf, baseWeight, false);
         } else {
-            tf = (targetWeight >= 600) ? Typeface.create(baseTf, Typeface.BOLD) : baseTf;
+            tf = baseTf;
         }
+
+        String appliedVar = null;
         if (android.os.Build.VERSION.SDK_INT >= 26) {
+            String candidateVar;
+            if (sharedClockVar != null && !sharedClockVar.isEmpty()) {
+                if (sharedClockVar.contains("'wght'")) {
+                    candidateVar = sharedClockVar.replaceAll("'wght'\s+[0-9.]+", "'wght' " + baseWeight);
+                } else {
+                    candidateVar = sharedClockVar + ", 'wght' " + baseWeight;
+                }
+            } else {
+                candidateVar = "'wght' " + baseWeight;
+            }
             try {
-                if (sharedClockVar != null && !sharedClockVar.isEmpty()) {
-                    String adjustedVar = sharedClockVar.replaceAll(
-                            "'wght'\\s+[0-9.]+", "'wght' " + weight);
-                    textPaint.setFontVariationSettings(adjustedVar);
+                textPaint.setTypeface(tf);
+                boolean varOk = textPaint.setFontVariationSettings(candidateVar);
+                if (varOk) {
+                    appliedVar = candidateVar;
                 }
             } catch (Throwable ignored) {}
         }
+
         cachedCellularGenTypeface = tf;
+        cachedResolvedVariation = appliedVar;
         cachedClockBaseRef = baseTf;
         cachedClockVarRef = sharedClockVar;
         cachedCellularGenWeightAdj = weightAdj;
-        cachedCustomFontWeight = targetWeight;
+        cachedCustomFontWeight = baseWeight;
         return tf;
     }
 
@@ -1766,13 +1829,12 @@ public class CircularStatusView extends View {
         if (genText == null || genText.isEmpty()) genText = "4G";
         Typeface prevTypeface = textPaint.getTypeface();
         boolean prevFakeBold = textPaint.isFakeBoldText();
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(color);
         textPaint.setTextSize(textSize);
-        textPaint.setStyle(Paint.Style.FILL);
-        textPaint.setStrokeWidth(0f);
+        applyWeightStrokeForSize(textSize);
         Rect r = new Rect();
         try { textPaint.getTextBounds(genText, 0, genText.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -1781,6 +1843,7 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(genText, x, baseline, textPaint);
+        resetTextWeightStroke();
         textPaint.setTypeface(prevTypeface);
         textPaint.setFakeBoldText(prevFakeBold);
     }
@@ -1809,9 +1872,11 @@ public class CircularStatusView extends View {
             String batText = String.valueOf(batteryLevel);
             textPaint.setTextAlign(Paint.Align.LEFT);
             textPaint.setColor(fgColor);
-            textPaint.setTypeface(resolveCellularGenTypeface());
+            applyCurrentTextTypeface();
             textPaint.setFakeBoldText(false);
-            textPaint.setTextSize(batteryLevel >= 100 ? h * 0.39f : h * 0.42f);
+            float batTextSize = batteryLevel >= 100 ? h * 0.39f : h * 0.42f;
+            textPaint.setTextSize(batTextSize);
+            applyWeightStrokeForSize(batTextSize);
             Rect inkR = new Rect();
             try { textPaint.getTextBounds(batText, 0, batText.length(), inkR); }
             catch (Throwable ignored) { inkR.set(0, 0, 0, 0); }
@@ -1820,6 +1885,7 @@ public class CircularStatusView extends View {
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float textBaseline = cy - (fm.ascent + fm.descent) / 2f;
             canvas.drawText(batText, batX, textBaseline, textPaint);
+            resetTextWeightStroke();
         } else if (GestureConfig.SLOT_BLUETOOTH.equals(itemId)) {
             drawBluetoothIcon(canvas, cx, cy, iconSize * 0.90f, fgColor, strokeW);
         } else if (GestureConfig.SLOT_NFC.equals(itemId)) {
@@ -1847,7 +1913,7 @@ public class CircularStatusView extends View {
 
     private void drawBluetoothIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = btConnected ? fgColor : (btOn ? adjustAlpha(fgColor, 0.80f) : adjustAlpha(fgColor, 0.32f));
-        float sw = Math.max(1.55f, size * 0.15f);
+        float sw = Math.max(1.25f, size * 0.15f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         float hh = size * 0.44f;
@@ -1865,7 +1931,7 @@ public class CircularStatusView extends View {
 
     private void drawNfcIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = nfcOn ? fgColor : adjustAlpha(fgColor, 0.32f);
-        float sw = Math.max(1.55f, size * 0.155f);
+        float sw = Math.max(1.25f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         float r = size * 0.44f;
@@ -1885,7 +1951,7 @@ public class CircularStatusView extends View {
         int col = isCharging ? (powerWatts > 10f ? resolveFastChargeBarColor() : resolveChargeBarColor()) : fgColor;
         Typeface prevTf = textPaint.getTypeface();
         boolean prevFb = textPaint.isFakeBoldText();
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
         float baseSize = label.length() >= 5 ? h * 0.37f : h * 0.42f;
@@ -1893,11 +1959,14 @@ public class CircularStatusView extends View {
         textPaint.setColor(col);
         textPaint.setTextSize(baseSize);
         float tw = textPaint.measureText(label);
+        float finalSize = baseSize;
         if (tw > maxSlotW && tw > 0f) {
             float shrink = Math.max(0.75f, maxSlotW / tw);
-            textPaint.setTextSize(baseSize * shrink);
+            finalSize = baseSize * shrink;
+            textPaint.setTextSize(finalSize);
             tw = textPaint.measureText(label);
         }
+        applyWeightStrokeForSize(finalSize);
         Rect r = new Rect();
         try { textPaint.getTextBounds(label, 0, label.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -1905,12 +1974,13 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(label, x, baseline, textPaint);
+        resetTextWeightStroke();
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
     }
 
     private void drawRingerIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
-        float sw = Math.max(1.6f, size * 0.155f);
+        float sw = Math.max(1.3f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         int col = fgColor;
         strokePaint.setColor(col);
@@ -1936,7 +2006,7 @@ public class CircularStatusView extends View {
 
     private void drawAlarmIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = alarmOn ? fgColor : adjustAlpha(fgColor, 0.30f);
-        float sw = Math.max(1.55f, size * 0.155f);
+        float sw = Math.max(1.25f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         float r = size * 0.40f;
@@ -1950,7 +2020,7 @@ public class CircularStatusView extends View {
 
     private void drawLocationIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = locationOn ? fgColor : adjustAlpha(fgColor, 0.30f);
-        float sw = Math.max(1.55f, size * 0.155f);
+        float sw = Math.max(1.25f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         fillPaint.setColor(col);
@@ -1965,7 +2035,7 @@ public class CircularStatusView extends View {
 
     private void drawDndIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = dndOn ? fgColor : adjustAlpha(fgColor, 0.30f);
-        float sw = Math.max(1.6f, size * 0.16f);
+        float sw = Math.max(1.3f, size * 0.16f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         float r = size * 0.44f;
@@ -1976,7 +2046,8 @@ public class CircularStatusView extends View {
 
     private void drawHotspotIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = hotspotOn ? fgColor : adjustAlpha(fgColor, 0.30f);
-        float sw = Math.max(1.5f, size * 0.145f);
+        float iconScale = getIconStrokeScale();
+        float sw = Math.max(1.2f, size * 0.145f * Math.min(1.20f, iconScale));
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         fillPaint.setColor(col);
@@ -1996,11 +2067,13 @@ public class CircularStatusView extends View {
         String label = (batteryTempC > 0f) ? (Math.round(batteryTempC) + "°") : "--°";
         Typeface prevTf = textPaint.getTypeface();
         boolean prevFb = textPaint.isFakeBoldText();
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(fgColor);
-        textPaint.setTextSize(h * 0.42f);
+        float tempSize = h * 0.42f;
+        textPaint.setTextSize(tempSize);
+        applyWeightStrokeForSize(tempSize);
         Rect r = new Rect();
         try { textPaint.getTextBounds(label, 0, label.length(), r); }
         catch (Throwable ignored) { r.set(0, 0, 0, 0); }
@@ -2009,13 +2082,14 @@ public class CircularStatusView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(label, x, baseline, textPaint);
+        resetTextWeightStroke();
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
     }
 
     private void drawAirplaneIcon(Canvas canvas, float cx, float cy, float size, int fgColor, float restoreStrokeW) {
         int col = airplaneOn ? fgColor : adjustAlpha(fgColor, 0.30f);
-        float sw = Math.max(1.55f, size * 0.155f);
+        float sw = Math.max(1.25f, size * 0.155f * getIconStrokeScale());
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(col);
         // Fuselage
@@ -2050,21 +2124,25 @@ public class CircularStatusView extends View {
         boolean prevFb = textPaint.isFakeBoldText();
         float baseSize = h * 0.27f;
         float slotW = measureTextSlotWidth("↑88K", baseSize);
-        textPaint.setTypeface(resolveCellularGenTypeface());
+        applyCurrentTextTypeface();
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(fgColor);
         textPaint.setTextSize(baseSize);
         float maxActualW = Math.max(textPaint.measureText(upTxt), textPaint.measureText(dnTxt));
+        float finalSize = baseSize;
         if (maxActualW > slotW && maxActualW > 0f) {
             float shrink = Math.max(0.68f, slotW / maxActualW);
-            textPaint.setTextSize(baseSize * shrink);
+            finalSize = baseSize * shrink;
+            textPaint.setTextSize(finalSize);
         }
+        applyWeightStrokeForSize(finalSize);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float lineOffset = h * 0.175f;
         float baseShift = -(fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(upTxt, cx, cy - lineOffset + baseShift, textPaint);
         canvas.drawText(dnTxt, cx, cy + lineOffset + baseShift, textPaint);
+        resetTextWeightStroke();
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTypeface(prevTf);
         textPaint.setFakeBoldText(prevFb);
@@ -2076,11 +2154,12 @@ public class CircularStatusView extends View {
                 : adjustAlpha(fgColor, 0.38f);
         int dimCol = adjustAlpha(fgColor, 0.38f);
 
+        float iconScale = getIconStrokeScale();
         float dotY = cy + size * 0.34f;
         fillPaint.setColor((connected && level >= 1) ? activeCol : dimCol);
-        canvas.drawCircle(cx, dotY, size * 0.145f, fillPaint);
+        canvas.drawCircle(cx, dotY, size * 0.145f * (0.92f + 0.08f * iconScale), fillPaint);
 
-        strokePaint.setStrokeWidth(Math.max(1.8f, size * 0.165f));
+        strokePaint.setStrokeWidth(Math.max(1.45f, size * 0.165f * iconScale));
         float[] radii = new float[]{size * 0.43f, size * 0.74f};
         int[] reqLevel = new int[]{2, 4};
         for (int i = 0; i < radii.length; i++) {
@@ -2094,7 +2173,8 @@ public class CircularStatusView extends View {
 
     private void drawCellularDataIcon(Canvas canvas, float cx, float cy, float size,
                                       int color, float restoreStrokeW, boolean is5GA) {
-        float sw = Math.max(1.8f, size * 0.165f);
+        float iconScale = getIconStrokeScale();
+        float sw = Math.max(1.45f, size * 0.165f * iconScale);
         strokePaint.setStrokeWidth(sw);
         strokePaint.setColor(color);
 
@@ -2115,7 +2195,7 @@ public class CircularStatusView extends View {
         canvas.drawLine(rx + head, botY - head, rx, botY, strokePaint);
 
         if (is5GA) {
-            float pSw = Math.max(1.25f, size * 0.125f);
+            float pSw = Math.max(1.05f, size * 0.125f * iconScale);
             float halfW = size * 0.145f;
             float halfH = size * 0.18f;
             float px = cx + size * 0.42f;
@@ -2180,7 +2260,9 @@ public class CircularStatusView extends View {
             Paint.FontMetrics mfm = textPaint.getFontMetrics();
             float metaBaseline = rowY - (mfm.ascent + mfm.descent) / 2f;
             textPaint.setColor(adjustAlpha(tintColor, 0.75f));
+            applyWeightStrokeForSize(metaTextSize);
             canvas.drawText("R", group[3], metaBaseline, textPaint);
+            resetTextWeightStroke();
         }
     }
 

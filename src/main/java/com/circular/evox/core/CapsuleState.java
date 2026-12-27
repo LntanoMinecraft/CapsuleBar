@@ -79,9 +79,22 @@ public final class CapsuleState {
     private volatile long snapRxBps = 0L;
     private volatile long snapTxBps = 0L;
     private volatile int lastVoltageMv = 0;
+    private volatile long lastRawCurrent = 0L;
 
     public void attachViewManager(CapsuleViewManager vm) {
         this.viewManager = vm;
+    }
+
+    public String formatDiagSummary() {
+        return "bat=" + snapBattery + "% chg=" + snapCharging
+                + " pwr=" + String.format(java.util.Locale.US, "%.2fW", snapPowerWatts)
+                + " rawCur=" + lastRawCurrent
+                + " volt=" + lastVoltageMv + "mV dualCell=" + dualCellBattery
+                + " wifi=" + snapWifiConn + "(" + snapWifiLevel + ")"
+                + " cell=" + snapCellActive + " dataSlot=" + snapDataSlot
+                + " sim1=" + snapSim1Level + "(" + snapSim1NetGen + ")"
+                + " sim2=" + snapSim2Level + "(" + snapSim2NetGen + ")"
+                + " tunWifi=" + snapVpnWifi + " tunSlot=" + snapVpnCellSlot;
     }
 
     public void applySnapshotToView(CircularStatusView v) {
@@ -220,19 +233,21 @@ public final class CapsuleState {
     private static float normalizeCurrentMa(long rawCurrent) {
         if (rawCurrent == Long.MIN_VALUE || rawCurrent == Integer.MIN_VALUE || rawCurrent == 0L) return 0f;
         float absCurrent = Math.abs((float) rawCurrent);
-        // Android spec is uA; some OEM HALs / kernels report mA
-        return (absCurrent > 15000f) ? (absCurrent / 1000f) : absCurrent;
+        // Android spec is uA; some OEM HALs / kernels report mA (67W–120W fast charge can exceed 15000 mA)
+        return (absCurrent > 50000f) ? (absCurrent / 1000f) : absCurrent;
     }
 
-    private static float readCurrentMaWithFallback(Context ctx) {
+    private float readCurrentMaWithFallback(Context ctx) {
         if (ctx != null) {
             try {
                 BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
                 if (bm != null) {
                     int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                    lastRawCurrent = now;
                     float ma = normalizeCurrentMa(now);
                     if (ma > 1f) return ma;
                     int avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                    if (avg != 0 && avg != Integer.MIN_VALUE) lastRawCurrent = avg;
                     ma = normalizeCurrentMa(avg);
                     if (ma > 1f) return ma;
                 }
@@ -243,7 +258,9 @@ public final class CapsuleState {
                 "/sys/class/power_supply/bms/current_now",
                 "/sys/class/power_supply/battery/current_avg"
         }) {
-            float ma = normalizeCurrentMa(readSysfsLong(p));
+            long raw = readSysfsLong(p);
+            if (raw != 0L && raw != Long.MIN_VALUE) lastRawCurrent = raw;
+            float ma = normalizeCurrentMa(raw);
             if (ma > 1f) return ma;
         }
         return 0f;
@@ -747,8 +764,13 @@ public final class CapsuleState {
                 boolean vpnOnWifi;
                 int vpnSlot;
                 if (mUp[0]) {
-                    vpnOnWifi = mWifi[0] && !mCell[0];
-                    vpnSlot = mCell[0] ? mSlot[0] : -1;
+                    if (mWifi[0] || mCell[0]) {
+                        vpnOnWifi = mWifi[0] && !mCell[0];
+                        vpnSlot = mCell[0] ? (mSlot[0] >= 0 ? mSlot[0] : resolveGlobalDataSlot()) : -1;
+                    } else {
+                        vpnOnWifi = snapWifiConn;
+                        vpnSlot = snapWifiConn ? -1 : resolveGlobalDataSlot();
+                    }
                 } else if (legacyUp[0] || tunUp[0]) {
                     vpnOnWifi = snapWifiConn;
                     vpnSlot = snapWifiConn ? -1 : resolveGlobalDataSlot();

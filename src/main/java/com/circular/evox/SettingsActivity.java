@@ -48,12 +48,17 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * CapsuleBar 图形化设置界面（v8.0 · API 101，M3 Expressive 圣诞特别版）。
+ * CapsuleBar 图形化设置界面（v8.1 · API 101，M3 Expressive 圣诞特别版）。
  */
 public class SettingsActivity extends Activity {
 
@@ -63,6 +68,7 @@ public class SettingsActivity extends Activity {
     private static final String GITHUB_URL_3 = "https://github.com/LntanoMinecraft";
     private static final String GITHUB_URL_4 = "https://github.com/xbebhxx3";
     private static final String FEEDBACK_URL = "https://tally.so/r/9N1BlK";
+    private static final int REQ_EXPORT_DIAG_LOG = 4108;
 
     private static final String KEY_XMAS_SNOW_ENABLED = "xmas_snow_enabled";
     private static final String KEY_XMAS_LIGHTS_ON = "xmas_lights_on";
@@ -200,6 +206,28 @@ public class SettingsActivity extends Activity {
     private int savedNormalOffsetX = 0;
     private int savedNormalOffsetY = 0;
     private CountDownTimer finalEggCountdownTimer;
+    private volatile boolean awaitingDiagLog = false;
+    private String lastDiagLogText = "";
+    private final android.os.Handler diagHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable diagTimeoutTask = () -> {
+        if (!awaitingDiagLog) return;
+        awaitingDiagLog = false;
+        showDiagLogDialog(buildLocalFallbackDiagLog());
+    };
+    private final BroadcastReceiver diagLogReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !GestureConfig.ACTION_DIAG_LOG_RESULT.equals(intent.getAction())) return;
+            if (!awaitingDiagLog) return;
+            awaitingDiagLog = false;
+            diagHandler.removeCallbacks(diagTimeoutTask);
+            String txt = intent.getStringExtra(GestureConfig.EXTRA_DIAG_LOG_TEXT);
+            if (TextUtils.isEmpty(txt)) {
+                txt = buildLocalFallbackDiagLog();
+            }
+            showDiagLogDialog(txt);
+        }
+    };
 
     private final SensorEventListener shakeListener = new SensorEventListener() {
         @Override
@@ -317,8 +345,12 @@ public class SettingsActivity extends Activity {
             finalEggCountdownTimer.cancel();
             finalEggCountdownTimer = null;
         }
+        diagHandler.removeCallbacks(diagTimeoutTask);
         try {
             unregisterReceiver(tilesReceiver);
+        } catch (Throwable ignored) {}
+        try {
+            unregisterReceiver(diagLogReceiver);
         } catch (Throwable ignored) {}
         super.onDestroy();
     }
@@ -529,10 +561,115 @@ public class SettingsActivity extends Activity {
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     private void registerTilesReceiver() {
         IntentFilter filter = new IntentFilter(GestureConfig.ACTION_TILES_RESULT);
+        IntentFilter diagFilter = new IntentFilter(GestureConfig.ACTION_DIAG_LOG_RESULT);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(tilesReceiver, filter, Context.RECEIVER_EXPORTED);
+            registerReceiver(diagLogReceiver, diagFilter, Context.RECEIVER_EXPORTED);
         } else {
             registerReceiver(tilesReceiver, filter);
+            registerReceiver(diagLogReceiver, diagFilter);
+        }
+    }
+
+    private void requestAndShowDiagLog() {
+        awaitingDiagLog = true;
+        diagHandler.removeCallbacks(diagTimeoutTask);
+        diagHandler.postDelayed(diagTimeoutTask, 1500L);
+        Toast.makeText(this, "正在获取诊断日志…", Toast.LENGTH_SHORT).show();
+        Intent req = new Intent(GestureConfig.ACTION_REQUEST_DIAG_LOG);
+        req.setPackage("com.android.systemui");
+        try {
+            sendBroadcast(req);
+        } catch (Throwable ignored) {}
+    }
+
+    private String buildLocalFallbackDiagLog() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== CapsuleBar 诊断报告（本地兜底）===\n");
+        sb.append("提示: SystemUI 未在 1.5s 内响应诊断请求（可能模块未勾选 SystemUI、未激活或尚未重启系统界面）。\n");
+        sb.append("版本: v8.1 (115) · API 101\n");
+        sb.append("设备: ").append(Build.BRAND).append(" ").append(Build.MODEL)
+                .append(" (").append(Build.DEVICE).append(")\n");
+        sb.append("系统: Android ").append(Build.VERSION.RELEASE)
+                .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("构建: ").append(Build.DISPLAY).append("\n");
+        sb.append("当前配置: style=").append(config.style)
+                .append(" colorMode=").append(config.colorMode)
+                .append(" adaptive=").append(config.adaptiveWidth)
+                .append(" lockscreen=").append(config.showOnLockscreen)
+                .append(" shade=").append(config.showOnQsHeader)
+                .append(" liveTiles=").append(liveTileSpecs.size()).append("\n");
+        return sb.toString();
+    }
+
+    private void showDiagLogDialog(String logText) {
+        if (isFinishing() || isDestroyed()) return;
+        lastDiagLogText = (logText != null) ? logText : "";
+
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(lastDiagLogText);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextColor(colorTextPrimary);
+        tv.setTextIsSelectable(true);
+        int p = dp(16);
+        tv.setPadding(p, dp(12), p, dp(12));
+        sv.addView(tv, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("诊断日志")
+                .setView(sv)
+                .setPositiveButton("导出 .txt", (d, w) -> exportDiagLogToFile())
+                .setNeutralButton("复制日志", (d, w) -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("CapsuleBarDiagLog", lastDiagLogText));
+                            Toast.makeText(this, "诊断日志已复制到剪贴板", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {}
+                })
+                .setNegativeButton("分享", (d, w) -> {
+                    try {
+                        Intent share = new Intent(Intent.ACTION_SEND);
+                        share.setType("text/plain");
+                        share.putExtra(Intent.EXTRA_SUBJECT, "CapsuleBar 诊断日志");
+                        share.putExtra(Intent.EXTRA_TEXT, lastDiagLogText);
+                        startActivity(Intent.createChooser(share, "分享诊断日志"));
+                    } catch (Throwable ignored) {}
+                })
+                .show();
+    }
+
+    private void exportDiagLogToFile() {
+        try {
+            String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TITLE, "CapsuleBar_diag_" + ts + ".txt");
+            startActivityForResult(intent, REQ_EXPORT_DIAG_LOG);
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开文件选择器，请使用复制或分享", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_DIAG_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os != null) {
+                    os.write(lastDiagLogText.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    Toast.makeText(this, "诊断日志已导出保存", Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable t) {
+                Toast.makeText(this, "导出失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -548,13 +685,15 @@ public class SettingsActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(colorBg);
         scroll.setFillViewport(true);
+        // 保留状态栏初始留白并关闭 clipToPadding，让滚动内容平滑滑入顶部磨砂模糊层下方
+        final int statusBarH = getStatusBarHeightPx();
+        scroll.setPadding(0, statusBarH, 0, 0);
+        scroll.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(18);
-        // 标题下移，留出充足顶部安全间距
-        int topPad = Math.max(dp(44), getStatusBarHeightPx() + dp(18));
-        root.setPadding(pad, topPad, pad, dp(76));
+        root.setPadding(pad, dp(14), pad, dp(76));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -578,7 +717,7 @@ public class SettingsActivity extends Activity {
         titleLine.addView(title);
 
         TextView verTag = new TextView(this);
-        verTag.setText("v8.0");
+        verTag.setText("v8.1");
         verTag.setTextColor(colorOnAccent);
         verTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         verTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -597,7 +736,7 @@ public class SettingsActivity extends Activity {
         titleCol.addView(titleLine);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("状态栏聚合胶囊 · v8.0 (API 101)");
+        subtitle.setText("状态栏聚合胶囊 · v8.1 (API 101)");
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         LinearLayout.LayoutParams subLp = matchWrap();
@@ -725,7 +864,7 @@ public class SettingsActivity extends Activity {
         visualCard.addView(createDivider());
 
         // 文字粗细（字重）400 ~ 900
-        fontWeightValue = addSliderRow(visualCard, "文字粗细（字重）", 5, progress -> {
+        fontWeightValue = addSliderRow(visualCard, "文字与图标粗细", 5, progress -> {
             config.fontWeight = 400 + progress * 100;
             fontWeightValue.setText(formatFontWeight(config.fontWeight));
         }, this::saveAndBroadcast);
@@ -1122,6 +1261,10 @@ public class SettingsActivity extends Activity {
         aboutCard.addView(createDivider());
         addAboutRow(aboutCard, "GitHub", GITHUB_URL_4, () -> openUrl(GITHUB_URL_4));
         aboutCard.addView(createDivider());
+        addAboutRow(aboutCard, "诊断日志与导出",
+                "获取 SystemUI 运行快照与日志，支持一键复制或导出 .txt 附带反馈",
+                this::requestAndShowDiagLog);
+        aboutCard.addView(createDivider());
         addAboutRow(aboutCard, "反馈 Bug", FEEDBACK_URL, () -> openUrl(FEEDBACK_URL));
         aboutCard.addView(createDivider());
         addAboutRow(aboutCard, "请作者喝杯冰美式",
@@ -1213,6 +1356,10 @@ public class SettingsActivity extends Activity {
         container.setBackgroundColor(colorBg);
         container.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TopBarBlurView topBarBlur = new TopBarBlurView(this, scroll, statusBarH, colorBg);
+        container.addView(topBarBlur, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, statusBarH + dp(14), Gravity.TOP));
 
         snowfallOverlay = new SnowfallOverlayView(this);
         snowfallOverlay.setDarkTheme(isDarkTheme);
@@ -2828,7 +2975,7 @@ public class SettingsActivity extends Activity {
 
     private void showFullSpoilerDialog() {
         if (!isChristmasEventActive()) return;
-        String guide = "1. 连点页面顶部的「v8.0」小徽章 7 次 → 解锁圣诞红绿金自定义配色\n\n"
+        String guide = "1. 连点页面顶部的「v8.1」小徽章 7 次 → 解锁圣诞红绿金自定义配色\n\n"
                 + "2. 在设置页摇一摇手机 → 触发 5 秒暴风雪 + 解锁冬日波浪充电进度\n\n"
                 + "3. 长按「重启 SystemUI」按钮（不会重启） → 解锁极简圣诞胶囊预设\n\n"
                 + "4. 把垂直位置微调 (Y) 拉到 +12dp，再把水平位置微调 (X) 拉到 +25dp 松手（触发后自动还原原坐标） → 解锁圆环雪球样式推荐\n\n"

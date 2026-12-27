@@ -23,6 +23,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -105,10 +106,13 @@ public class DonateActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(colorBg);
         scroll.setFillViewport(true);
+        final int statusBarH = getStatusBarHeightPx();
+        scroll.setPadding(0, statusBarH, 0, 0);
+        scroll.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), getStatusBarHeightPx() + dp(12), dp(16), dp(36));
+        root.setPadding(dp(16), dp(10), dp(16), dp(36));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -262,7 +266,16 @@ public class DonateActivity extends Activity {
         thanksCard.addView(thanksBody);
 
         root.addView(thanksCard, cardLp);
-        return scroll;
+
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(colorBg);
+        container.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TopBarBlurView topBarBlur = new TopBarBlurView(this, scroll, statusBarH, colorBg);
+        container.addView(topBarBlur, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, statusBarH + dp(14), Gravity.TOP));
+        return container;
     }
 
     private void openAfdian() {

@@ -33,7 +33,7 @@ public class MainHook {
     }
 
     public void onSystemUiLoaded(ClassLoader cl) {
-        HookBridge.log("CapsuleBar v74 (v6.0 · API 101) LOADED pid=" + Process.myPid()
+        HookBridge.log("CapsuleBar v115 (v8.1 · API 101) LOADED pid=" + Process.myPid()
                 + " sdk=" + Build.VERSION.SDK_INT + " brand=" + Build.BRAND);
 
         viewManager.loadRemoteConfig();
@@ -47,8 +47,9 @@ public class MainHook {
             HookContext ctx = new HookContext(state, viewManager, tileBridge, mountHelper, descriptor);
             family.installHooks(cl, ctx);
 
-            HookBridge.log("CapsuleBar ACTIVE family=" + family.getId()
-                    + " (" + family.getDisplayName() + ") " + ctx.formatDiagnostics());
+            String familySummary = family.getId() + " (" + family.getDisplayName() + ") " + ctx.formatDiagnostics();
+            HookBridge.setActiveFamilySummary(familySummary);
+            HookBridge.log("CapsuleBar ACTIVE family=" + familySummary);
         } catch (Throwable t) {
             HookBridge.log("CapsuleBar 初始化异常: " + t);
         }
