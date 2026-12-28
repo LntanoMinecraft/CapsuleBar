@@ -931,13 +931,17 @@ public final class CapsuleState {
             }
         } catch (Throwable ignored) {}
 
-        // 优先读取小米 HyperOS / MIUI 原生 5 格信号等级（0..5），与系统原生 5 格信号保持 1:1 一致
+        // 小米 HyperOS / MIUI 的 getMiuiLevel() 满格值通常为 4（0..4，系统 UI 在 5 格图标下再映射到 5 格）；
+        // 仅当返回值本身达到 5 时按 5 格上限处理，否则按 4 格上限与通用 dBm 阈值共同校准，避免 -74dBm 满信号被当成 4/5。
         int miuiLvl = readMiuiSignalLevel(sig);
-        if (miuiLvl >= 0 && miuiLvl <= 5) {
-            return new int[]{miuiLvl, 5, bestDbm};
+        if (miuiLvl == 5) {
+            return new int[]{5, 5, bestDbm};
+        }
+        if (miuiLvl >= 0 && miuiLvl > best) {
+            best = miuiLvl;
         }
 
-        // 通用 AOSP / 其他 ROM（0..4）：当 5G NR / LTE 上报格数明显低于实测 dBm 时按国内常见阈值校正
+        // 通用 AOSP / OEM（0..4）：当 5G NR / LTE 上报格数低于实测 dBm 时按国内常见阈值兜底校正
         if (bestDbm < 0 && bestDbm > -140) {
             if (bestDbm >= -92) best = Math.max(best, 4);
             else if (bestDbm >= -102) best = Math.max(best, 3);
