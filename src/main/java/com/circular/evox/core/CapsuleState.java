@@ -56,9 +56,13 @@ public final class CapsuleState {
     private volatile boolean snapVpnWifi = false;
     private volatile int snapVpnCellSlot = -1;
     private volatile int snapSim1Level = -1;
+    private volatile int snapSim1MaxLevel = 4;
+    private volatile int snapSim1Dbm = 0;
     private volatile boolean snapSim1Is5G = false;
     private volatile boolean snapSim1Roam = false;
     private volatile int snapSim2Level = -1;
+    private volatile int snapSim2MaxLevel = 4;
+    private volatile int snapSim2Dbm = 0;
     private volatile boolean snapSim2Is5G = false;
     private volatile boolean snapSim2Roam = false;
     private volatile String snapSim1NetGen = "4G";
@@ -92,8 +96,8 @@ public final class CapsuleState {
                 + " volt=" + lastVoltageMv + "mV dualCell=" + dualCellBattery
                 + " wifi=" + snapWifiConn + "(" + snapWifiLevel + ")"
                 + " cell=" + snapCellActive + " dataSlot=" + snapDataSlot
-                + " sim1=" + snapSim1Level + "(" + snapSim1NetGen + ")"
-                + " sim2=" + snapSim2Level + "(" + snapSim2NetGen + ")"
+                + " sim1=" + snapSim1Level + "/" + snapSim1MaxLevel + "(" + snapSim1NetGen + (snapSim1Dbm < 0 ? "," + snapSim1Dbm + "dBm" : "") + ")"
+                + " sim2=" + snapSim2Level + "/" + snapSim2MaxLevel + "(" + snapSim2NetGen + (snapSim2Dbm < 0 ? "," + snapSim2Dbm + "dBm" : "") + ")"
                 + " tunWifi=" + snapVpnWifi + " tunSlot=" + snapVpnCellSlot;
     }
 
@@ -109,9 +113,11 @@ public final class CapsuleState {
         if (v.vpnOnWifi != snapVpnWifi) { v.vpnOnWifi = snapVpnWifi; changed = true; }
         if (v.vpnCellularSlot != snapVpnCellSlot) { v.vpnCellularSlot = snapVpnCellSlot; changed = true; }
         if (v.sim1Level != snapSim1Level) { v.sim1Level = snapSim1Level; changed = true; }
+        if (v.sim1MaxLevel != snapSim1MaxLevel) { v.sim1MaxLevel = snapSim1MaxLevel; changed = true; }
         if (v.sim1Is5G != snapSim1Is5G) { v.sim1Is5G = snapSim1Is5G; changed = true; }
         if (v.sim1Roam != snapSim1Roam) { v.sim1Roam = snapSim1Roam; changed = true; }
         if (v.sim2Level != snapSim2Level) { v.sim2Level = snapSim2Level; changed = true; }
+        if (v.sim2MaxLevel != snapSim2MaxLevel) { v.sim2MaxLevel = snapSim2MaxLevel; changed = true; }
         if (v.sim2Is5G != snapSim2Is5G) { v.sim2Is5G = snapSim2Is5G; changed = true; }
         if (v.sim2Roam != snapSim2Roam) { v.sim2Roam = snapSim2Roam; changed = true; }
         if (!snapSim1NetGen.equals(v.sim1NetGen)) { v.sim1NetGen = snapSim1NetGen; changed = true; }
@@ -906,9 +912,10 @@ public final class CapsuleState {
      * 综合 SignalStrength.getLevel()、所有子制式 CellSignalStrength.getLevel() 的最大值，
      * 并在部分 OEM 对 5G/LTE 上报 level=1 但 dBm 明显很强时通过 dBm 兜底校正。
      */
-    private static int extractSignalLevel(SignalStrength sig) {
-        if (sig == null) return 0;
+    private static int[] extractSignalInfo(SignalStrength sig) {
+        if (sig == null) return new int[]{0, 4, 0};
         int best = sig.getLevel();
+        int bestDbm = 0;
         try {
             List<CellSignalStrength> list = sig.getCellSignalStrengths();
             if (list != null) {
@@ -917,15 +924,48 @@ public final class CapsuleState {
                     int lvl = cs.getLevel();
                     if (lvl > best) best = lvl;
                     int dbm = cs.getDbm();
-                    if (dbm < 0 && dbm > -140 && best <= 1) {
-                        if (dbm >= -95) best = Math.max(best, 4);
-                        else if (dbm >= -105) best = Math.max(best, 3);
-                        else if (dbm >= -115) best = Math.max(best, 2);
+                    if (dbm < 0 && dbm > -140) {
+                        if (bestDbm == 0 || dbm > bestDbm) bestDbm = dbm;
                     }
                 }
             }
         } catch (Throwable ignored) {}
-        return Math.max(0, Math.min(4, best));
+
+        // 优先读取小米 HyperOS / MIUI 原生 5 格信号等级（0..5），与系统原生 5 格信号保持 1:1 一致
+        int miuiLvl = readMiuiSignalLevel(sig);
+        if (miuiLvl >= 0 && miuiLvl <= 5) {
+            return new int[]{miuiLvl, 5, bestDbm};
+        }
+
+        // 通用 AOSP / 其他 ROM（0..4）：当 5G NR / LTE 上报格数明显低于实测 dBm 时按国内常见阈值校正
+        if (bestDbm < 0 && bestDbm > -140) {
+            if (bestDbm >= -92) best = Math.max(best, 4);
+            else if (bestDbm >= -102) best = Math.max(best, 3);
+            else if (bestDbm >= -112) best = Math.max(best, 2);
+            else if (bestDbm >= -122) best = Math.max(best, 1);
+        }
+        return new int[]{Math.max(0, Math.min(4, best)), 4, bestDbm};
+    }
+
+    private static int readMiuiSignalLevel(SignalStrength sig) {
+        try {
+            Method m = sig.getClass().getMethod("getMiuiLevel");
+            Object v = m.invoke(sig);
+            if (v instanceof Integer) {
+                int lv = (Integer) v;
+                if (lv >= 0 && lv <= 5) return lv;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            java.lang.reflect.Field f = sig.getClass().getDeclaredField("mMiuiLevel");
+            f.setAccessible(true);
+            Object v = f.get(sig);
+            if (v instanceof Integer) {
+                int lv = (Integer) v;
+                if (lv >= 0 && lv <= 5) return lv;
+            }
+        } catch (Throwable ignored) {}
+        return -1;
     }
 
     /**
@@ -1088,6 +1128,8 @@ public final class CapsuleState {
         private final int slotIdx;
         private boolean inService;
         private int lastLevel = 0;
+        private int lastMaxLevel = 4;
+        private int lastDbm = 0;
         private boolean is5G = false;
         private boolean roaming = false;
         private String netGen = "4G";
@@ -1103,7 +1145,10 @@ public final class CapsuleState {
                 try { roaming = ss.getRoaming(); } catch (Throwable ignored) {}
             }
             if (sig != null) {
-                lastLevel = extractSignalLevel(sig);
+                int[] info = extractSignalInfo(sig);
+                lastLevel = info[0];
+                lastMaxLevel = info[1];
+                lastDbm = info[2];
             }
             dispatchLevel();
             dispatchMeta();
@@ -1122,7 +1167,10 @@ public final class CapsuleState {
         @Override
         public void onSignalStrengthsChanged(SignalStrength signalStrength) {
             if (signalStrength != null) {
-                lastLevel = extractSignalLevel(signalStrength);
+                int[] info = extractSignalInfo(signalStrength);
+                lastLevel = info[0];
+                lastMaxLevel = info[1];
+                lastDbm = info[2];
             }
             dispatchLevel();
         }
@@ -1199,8 +1247,12 @@ public final class CapsuleState {
             int effectiveLevel = inService ? lastLevel : 0;
             if (slotIdx == 0) {
                 snapSim1Level = effectiveLevel;
+                snapSim1MaxLevel = lastMaxLevel;
+                snapSim1Dbm = lastDbm;
             } else if (snapSim2Level >= 0) {
                 snapSim2Level = effectiveLevel;
+                snapSim2MaxLevel = lastMaxLevel;
+                snapSim2Dbm = lastDbm;
             }
             syncSnapshotToAllActiveViews();
         }

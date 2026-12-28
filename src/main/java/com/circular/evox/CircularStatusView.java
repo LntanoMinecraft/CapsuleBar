@@ -26,6 +26,8 @@ public class CircularStatusView extends View {
 
     public int sim1Level = -1;
     public int sim2Level = -1;
+    public int sim1MaxLevel = 4;
+    public int sim2MaxLevel = 4;
     public boolean sim1Is5G = false;
     public boolean sim2Is5G = false;
     public boolean sim1Roam = false;
@@ -1046,31 +1048,37 @@ public class CircularStatusView extends View {
             }
             float radialGap = Math.max(baseDotR * 3.35f, (innerDotR + outerDotR) * 1.75f);
             float innerArcR = Math.max(radius * 0.56f, radius - radialGap);
-            drawCurvedRingDots(canvas, cx, cy, innerArcR, innerSpanDeg, sim1Level, sim1Cnt,
+            drawCurvedRingDots(canvas, cx, cy, innerArcR, innerSpanDeg, sim1Level, sim1MaxLevel, sim1Cnt,
                     vpnCellularSlot == 0 && !vpnOnWifi, vpnAccentColor, innerDotR);
-            drawCurvedRingDots(canvas, cx, cy, radius, outerSpanDeg, sim2Level, sim2Cnt,
+            drawCurvedRingDots(canvas, cx, cy, radius, outerSpanDeg, sim2Level, sim2MaxLevel, sim2Cnt,
                     vpnCellularSlot == 1 && !vpnOnWifi, vpnAccentColor, outerDotR);
         } else {
             int singleSlot = resolveSingleSignalSlot(hasSim1, hasSim2);
             int lvl = (singleSlot == 0) ? sim1Level : ((singleSlot == 1) ? sim2Level : 0);
+            int maxLvl = (singleSlot == 0) ? sim1MaxLevel : ((singleSlot == 1) ? sim2MaxLevel : 4);
             int cnt = (singleSlot == 0) ? (sim1Is5G ? 5 : 4) : ((singleSlot == 1) ? (sim2Is5G ? 5 : 4) : 4);
             boolean vpn = (singleSlot == 0 && vpnCellularSlot == 0 && !vpnOnWifi)
                     || (singleSlot == 1 && vpnCellularSlot == 1 && !vpnOnWifi);
             float dotR = Math.max(1.25f, minDim * (cnt == 5 ? 0.044f : 0.052f));
             float spanDeg = (cnt == 5) ? 76f : 68f;
-            drawCurvedRingDots(canvas, cx, cy, radius, spanDeg, lvl, cnt, vpn, vpnAccentColor, dotR);
+            drawCurvedRingDots(canvas, cx, cy, radius, spanDeg, lvl, maxLvl, cnt, vpn, vpnAccentColor, dotR);
         }
         if (christmasSnowBadge) {
             drawChristmasSantaHat(canvas, cx + radius * 0.62f, cy - radius * 0.66f, Math.max(dp2px(6.2f), minDim * 0.34f));
         }
     }
 
+    private static int computeLitDotCount(int level, int maxLevel, int dotCount) {
+        int safeMax = (maxLevel > 0) ? maxLevel : 4;
+        int clamped = Math.max(0, Math.min(safeMax, level));
+        if (dotCount == safeMax) return clamped;
+        return Math.round(clamped * (float) dotCount / (float) safeMax);
+    }
+
     private void drawCurvedRingDots(Canvas canvas, float cx, float cy, float arcRadius, float totalSpanDeg,
-                                    int level, int dotCount, boolean vpnActive, int vpnAccentColor, float dotRadius) {
+                                    int level, int maxLevel, int dotCount, boolean vpnActive, int vpnAccentColor, float dotRadius) {
         int litColor = vpnActive ? vpnAccentColor : tintColor;
-        int litCount = (dotCount == 5)
-                ? Math.round(Math.max(0, Math.min(4, level)) * 5f / 4f)
-                : Math.max(0, Math.min(4, level));
+        int litCount = computeLitDotCount(level, maxLevel, dotCount);
         // 从左到右沿圆环底部 90° 对称展开（左端 90°+span/2，右端 90°-span/2）
         float startDeg = 90f + totalSpanDeg * 0.5f;
         float stepDeg = (dotCount > 1) ? (-totalSpanDeg / (dotCount - 1)) : 0f;
@@ -1092,14 +1100,12 @@ public class CircularStatusView extends View {
     }
 
     private void drawCenteredRingDots(Canvas canvas, float cx, float rowY, float maxSpanW,
-                                      int level, int dotCount, boolean vpnActive, int vpnAccentColor, float dotRadius) {
+                                      int level, int maxLevel, int dotCount, boolean vpnActive, int vpnAccentColor, float dotRadius) {
         float spacing = (dotCount > 1) ? Math.min(dotRadius * 4.2f, maxSpanW / (dotCount - 1)) : 0f;
         float totalSpan = (dotCount - 1) * spacing;
         float startX = cx - totalSpan / 2f;
         int litColor = vpnActive ? vpnAccentColor : tintColor;
-        int litCount = (dotCount == 5)
-                ? Math.round(Math.max(0, Math.min(4, level)) * 5f / 4f)
-                : Math.max(0, Math.min(4, level));
+        int litCount = computeLitDotCount(level, maxLevel, dotCount);
 
         for (int i = 0; i < dotCount; i++) {
             fillPaint.setColor(i < litCount ? litColor : adjustAlpha(tintColor, 0.25f));
@@ -1152,16 +1158,19 @@ public class CircularStatusView extends View {
         boolean hasBotGap = drawBotDots || drawNoSimPct;
 
         int topLevel = sim1Level;
+        int topMaxLevel = sim1MaxLevel;
         int topDotCount = sim1Is5G ? 5 : 4;
         boolean topRoam = sim1Roam;
         boolean topVpn = showDualRows && (vpnCellularSlot == 0 && !vpnOnWifi);
 
         int botLevel;
+        int botMaxLevel;
         int botDotCount;
         boolean botRoam;
         boolean botVpn;
         if (showDualRows) {
             botLevel = sim2Level;
+            botMaxLevel = sim2MaxLevel;
             botDotCount = sim2Is5G ? 5 : 4;
             botRoam = sim2Roam;
             botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
@@ -1169,16 +1178,19 @@ public class CircularStatusView extends View {
             int singleSlot = resolveSingleSignalSlot(hasSim1, hasSim2);
             if (singleSlot == 0) {
                 botLevel = sim1Level;
+                botMaxLevel = sim1MaxLevel;
                 botDotCount = sim1Is5G ? 5 : 4;
                 botRoam = sim1Roam;
                 botVpn = (vpnCellularSlot == 0 && !vpnOnWifi);
             } else if (singleSlot == 1) {
                 botLevel = sim2Level;
+                botMaxLevel = sim2MaxLevel;
                 botDotCount = sim2Is5G ? 5 : 4;
                 botRoam = sim2Roam;
                 botVpn = (vpnCellularSlot == 1 && !vpnOnWifi);
             } else {
                 botLevel = 0;
+                botMaxLevel = 4;
                 botDotCount = 4;
                 botRoam = false;
                 botVpn = false;
@@ -1311,11 +1323,11 @@ public class CircularStatusView extends View {
         int vpnAccentColor = (vpnOnWifi || vpnCellularSlot >= 0) ? resolveVpnAccentColor() : tintColor;
 
         if (hasTopDots) {
-            drawSignalDots(canvas, top, topGroup, topLevel, topDotCount,
+            drawSignalDots(canvas, top, topGroup, topLevel, topMaxLevel, topDotCount,
                     topVpn, vpnAccentColor, topRoam, topDotSpacing, topDotRadius, metaTextSize);
         }
         if (drawBotDots) {
-            drawSignalDots(canvas, bottom, botGroup, botLevel, botDotCount,
+            drawSignalDots(canvas, bottom, botGroup, botLevel, botMaxLevel, botDotCount,
                     botVpn, vpnAccentColor, botRoam, botDotSpacing, botDotRadius, metaTextSize);
         } else if (drawNoSimPct) {
             drawBottomBatteryPercent(canvas, cx, bottom, h * 0.27f, tintColor);
@@ -2239,16 +2251,14 @@ public class CircularStatusView extends View {
         return new float[]{gapLeft, gapRight, dotsStart, rLeftX, effSpacing};
     }
 
-    private void drawSignalDots(Canvas canvas, float rowY, float[] group, int level, int dotCount,
+    private void drawSignalDots(Canvas canvas, float rowY, float[] group, int level, int maxLevel, int dotCount,
                                 boolean vpnActive, int vpnAccentColor,
                                 boolean roam, float fallbackSpacing, float dotRadius, float metaTextSize) {
         int litColor = vpnActive ? vpnAccentColor : tintColor;
         float dotsStartX = group[2];
         float spacing = (group.length > 4) ? group[4] : fallbackSpacing;
 
-        int litCount = (dotCount == 5)
-                ? Math.round(Math.max(0, Math.min(4, level)) * 5f / 4f)
-                : Math.max(0, Math.min(4, level));
+        int litCount = computeLitDotCount(level, maxLevel, dotCount);
 
         for (int i = 0; i < dotCount; i++) {
             fillPaint.setColor(i < litCount ? litColor : adjustAlpha(tintColor, 0.25f));
