@@ -1,7 +1,6 @@
 package com.circular.evox;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -176,7 +175,7 @@ public class AboutActivity extends Activity {
         // 底部 24dp 无描边分组链接卡片（禁止裸露原始 URL）
         LinearLayout linkCard = new LinearLayout(this);
         linkCard.setOrientation(LinearLayout.VERTICAL);
-        linkCard.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainer, dp(24)));
+        linkCard.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainerLow, dp(24)));
         int cp = dp(16);
         linkCard.setPadding(cp, dp(8), cp, dp(8));
 
@@ -277,22 +276,60 @@ public class AboutActivity extends Activity {
     private void showContributorsDialog(float density) {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(10), dp(20), dp(10));
 
         for (int i = 0; i < CONTRIBUTOR_NAMES.length; i++) {
             final int idx = i;
-            if (i > 0) container.addView(createDivider());
-            addLinkRow(container, CONTRIBUTOR_NAMES[i], CONTRIBUTOR_ROLES[i],
-                    () -> openUrl(CONTRIBUTOR_URLS[idx]));
+            LinearLayout cardRow = new LinearLayout(this);
+            cardRow.setOrientation(LinearLayout.HORIZONTAL);
+            cardRow.setGravity(Gravity.CENTER_VERTICAL);
+            cardRow.setPadding(dp(16), dp(13), dp(14), dp(13));
+            cardRow.setClickable(true);
+            cardRow.setFocusable(true);
+            cardRow.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainer, 16f * density));
+            cardRow.setOnClickListener(v -> openUrl(CONTRIBUTOR_URLS[idx]));
+            M3EViews.attachSpringPress(cardRow, 0.975f);
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            TextView tvTitle = new TextView(this);
+            tvTitle.setText(CONTRIBUTOR_NAMES[idx]);
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            tvTitle.setTextColor(theme.onSurface);
+            M3EViews.M3ETheme.applyExpressiveTypeface(tvTitle, 500, false, false);
+            textCol.addView(tvTitle);
+
+            TextView tvRole = new TextView(this);
+            tvRole.setText(CONTRIBUTOR_ROLES[idx]);
+            tvRole.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tvRole.setTextColor(theme.onSurfaceVariant);
+            M3EViews.M3ETheme.applyExpressiveTypeface(tvRole, 400, false, false);
+            LinearLayout.LayoutParams rLp = matchWrap();
+            rLp.topMargin = dp(2);
+            textCol.addView(tvRole, rLp);
+
+            LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tcLp.rightMargin = dp(10);
+            cardRow.addView(textCol, tcLp);
+
+            M3EViews.VectorIconView chevron = new M3EViews.VectorIconView(
+                    this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant);
+            cardRow.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+
+            LinearLayout.LayoutParams lp = matchWrap();
+            if (i > 0) lp.topMargin = dp(8);
+            container.addView(cardRow, lp);
         }
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("贡献者")
-                .setView(container)
-                .setPositiveButton("关闭", null)
-                .create();
-        dialog.show();
-        M3EViews.M3ETheme.styleDialog(dialog, theme, density);
+        M3EViews.M3EBottomSheet.showCustom(
+                this,
+                theme,
+                "贡献者",
+                "点击跳转对应 GitHub 主页",
+                container,
+                true,
+                M3EViews.M3EBottomSheet.Action.text("关闭", true, null)
+        );
     }
 
     private void copyCoolapkHandle() {

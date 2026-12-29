@@ -2,7 +2,6 @@ package com.circular.evox;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -25,6 +24,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -47,7 +47,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * CapsuleBar 图形化设置界面（纯原生 Framework Views，M3 Expressive 3-Tab 悬浮胶囊导航架构）。
+ * CapsuleBar 图形化设置界面（纯原生 Framework Views，MD3E 3-Tab 悬浮胶囊导航与 Modal Bottom Sheet）。
  */
 public class SettingsActivity extends Activity {
 
@@ -63,29 +63,19 @@ public class SettingsActivity extends Activity {
     private static final int GESTURE_LONG_PRESS = 2;
 
     private static final int[] PRESET_COLORS = new int[]{
-            Color.parseColor("#3898C8"), // 冰川青蓝
-            Color.parseColor("#3B8CE2"), // 冷调蔚蓝
-            Color.parseColor("#8474DC"), // 莫奈薰衣草紫
-            Color.parseColor("#18CC47"), // Pixel 充电绿
-            Color.parseColor("#34D399"),
-            Color.parseColor("#F472B6"),
-            Color.parseColor("#EF4444"),
-            Color.parseColor("#FFC917"), // Pixel 省电黄
-            Color.parseColor("#F59E0B"),
-            Color.parseColor("#FFFFFF")
+            Color.parseColor("#3898C8"), Color.parseColor("#3B8CE2"),
+            Color.parseColor("#8474DC"), Color.parseColor("#18CC47"),
+            Color.parseColor("#34D399"), Color.parseColor("#F472B6"),
+            Color.parseColor("#EF4444"), Color.parseColor("#FFC917"),
+            Color.parseColor("#F59E0B"), Color.parseColor("#FFFFFF")
     };
 
     private static final int[] PRESET_FILL_COLORS = new int[]{
-            Color.parseColor("#55000000"),
-            Color.parseColor("#88000000"),
-            Color.parseColor("#CC000000"),
-            Color.parseColor("#40FFFFFF"),
-            Color.parseColor("#80FFFFFF"),
-            Color.parseColor("#5560A5FA"),
-            Color.parseColor("#5534D399"),
-            Color.parseColor("#55A78BFA"),
-            Color.parseColor("#55F59E0B"),
-            Color.parseColor("#55EF4444")
+            Color.parseColor("#55000000"), Color.parseColor("#88000000"),
+            Color.parseColor("#CC000000"), Color.parseColor("#40FFFFFF"),
+            Color.parseColor("#80FFFFFF"), Color.parseColor("#5560A5FA"),
+            Color.parseColor("#5534D399"), Color.parseColor("#55A78BFA"),
+            Color.parseColor("#55F59E0B"), Color.parseColor("#55EF4444")
     };
 
     private SharedPreferences prefs;
@@ -96,16 +86,17 @@ public class SettingsActivity extends Activity {
     private final List<String> liveTileLabels = new ArrayList<>();
     private boolean tilesLoaded = false;
 
-    // 导航与框架引用
+    // 框架与导航引用
     private int currentTab = TAB_APPEARANCE;
     private final ScrollView[] tabScrolls = new ScrollView[3];
     private TopBarBlurView topBarBlur;
+    private M3EViews.BottomScrimView bottomScrim;
     private LinearLayout topHeader;
     private M3EViews.FloatingPillNavBar floatingNav;
     private int cachedStatusBarTop = 0;
     private int cachedNavBarBottom = 0;
 
-    // 顶部状态区（正常态单行轻量，异常态高亮 Banner）
+    // 顶部状态区
     private LinearLayout statusCompactRow;
     private TextView statusCompactText;
     private M3EViews.VectorIconView compactRefreshIcon;
@@ -114,79 +105,30 @@ public class SettingsActivity extends Activity {
     private M3EViews.VectorIconView alertRefreshIcon;
 
     // Tab 1：外观
-    private Button styleCapsuleBtn;
-    private Button styleRingBtn;
+    private Button styleCapsuleBtn, styleRingBtn, ringShapeOpenBtn, ringShapeRoundBtn;
     private LinearLayout ringShapeRow;
-    private Button ringShapeOpenBtn;
-    private Button ringShapeRoundBtn;
-    private M3EViews.M3ESwitch adaptiveWidthSwitch;
-    private M3EViews.M3ESwitch separatorDotSwitch;
-    private M3EViews.M3ESwitch wavyChargeSwitch;
-
-    private TextView scaleValue;
-    private M3EViews.M3ESlider scaleSeekBar;
-    private TextView contentScaleValue;
-    private M3EViews.M3ESlider contentScaleSeekBar;
-    private TextView fontWeightValue;
-    private M3EViews.M3ESlider fontWeightSeekBar;
-    private TextView offsetXValue;
-    private M3EViews.M3ESlider offsetXSeekBar;
-    private TextView offsetYValue;
-    private M3EViews.M3ESlider offsetYSeekBar;
-    private TextView innerGapValue;
-    private M3EViews.M3ESlider innerGapSeekBar;
-
-    private TextView colorModeValue;
-    private LinearLayout customColorBox;
-    private View chargeSwatch;
-    private View fastChargeSwatch;
-    private View lowBattSwatch;
-    private View powerSaveSwatch;
-    private View vpnSwatch;
+    private M3EViews.M3ESwitch adaptiveWidthSwitch, separatorDotSwitch, wavyChargeSwitch;
+    private TextView scaleValue, contentScaleValue, fontWeightValue, offsetXValue, offsetYValue, innerGapValue;
+    private M3EViews.M3ESlider scaleSeekBar, contentScaleSeekBar, fontWeightSeekBar, offsetXSeekBar, offsetYSeekBar, innerGapSeekBar;
+    private TextView colorModeValue, fillAlphaValue, lowBattValue;
+    private LinearLayout customColorBox, capsuleFillColorBox;
+    private View chargeSwatch, fastChargeSwatch, lowBattSwatch, powerSaveSwatch, vpnSwatch, capsuleFillSwatch;
     private M3EViews.M3ESwitch capsuleFillSwitch;
-    private LinearLayout capsuleFillColorBox;
-    private View capsuleFillSwatch;
-    private TextView fillAlphaValue;
-    private M3EViews.M3ESlider fillAlphaSeekBar;
-    private TextView lowBattValue;
-    private M3EViews.M3ESlider lowBattSeekBar;
+    private M3EViews.M3ESlider fillAlphaSeekBar, lowBattSeekBar;
 
     // Tab 2：内容
-    private TextView capsuleMaxItemsValue;
+    private TextView capsuleMaxItemsValue, capsuleItemsValue, ringCenterItemValue;
     private M3EViews.M3ESlider capsuleMaxItemsSeekBar;
-    private TextView capsuleItemsValue;
-    private TextView ringCenterItemValue;
-
-    private Button cellModeIconBtn;
-    private Button cellModeGenBtn;
-    private M3EViews.M3ESwitch showWifiIconSwitch;
-    private M3EViews.M3ESwitch showSignalDotsSwitch;
-    private M3EViews.M3ESwitch singleDataSimSwitch;
-    private M3EViews.M3ESwitch noSimBottomBatterySwitch;
-
-    private M3EViews.M3ESwitch lockscreenSwitch;
-    private M3EViews.M3ESwitch qsHeaderSwitch;
-    private M3EViews.M3ESwitch shadeGlideSwitch;
-    private M3EViews.M3ESwitch antiBurnInSwitch;
+    private Button cellModeIconBtn, cellModeGenBtn;
+    private M3EViews.M3ESwitch showWifiIconSwitch, showSignalDotsSwitch, singleDataSimSwitch, noSimBottomBatterySwitch;
+    private M3EViews.M3ESwitch lockscreenSwitch, qsHeaderSwitch, shadeGlideSwitch, antiBurnInSwitch;
 
     // Tab 3：交互与更多
-    private TextView tapActionValue;
-    private LinearLayout tapTileContainer;
-    private TextView tapTileValue;
-    private TextView doubleTapActionValue;
-    private LinearLayout doubleTapTileContainer;
-    private TextView doubleTapTileValue;
-    private TextView longActionValue;
-    private LinearLayout longTileContainer;
-    private TextView longTileValue;
-    private M3EViews.M3ESwitch hapticSwitch;
-    private M3EViews.M3ESwitch toastSwitch;
+    private TextView tapActionValue, tapTileValue, doubleTapActionValue, doubleTapTileValue, longActionValue, longTileValue;
+    private LinearLayout tapTileContainer, doubleTapTileContainer, longTileContainer;
+    private M3EViews.M3ESwitch hapticSwitch, toastSwitch, dualCellSwitch, hideLauncherIconSwitch, christmasSnowBadgeSwitch;
 
-    private M3EViews.M3ESwitch dualCellSwitch;
-    private M3EViews.M3ESwitch hideLauncherIconSwitch;
-    private M3EViews.M3ESwitch christmasSnowBadgeSwitch;
-
-    // 诊断日志异步通信
+    // 诊断日志
     private volatile boolean awaitingDiagLog = false;
     private String lastDiagLogText = "";
     private final Handler diagHandler = new Handler(Looper.getMainLooper());
@@ -204,10 +146,7 @@ public class SettingsActivity extends Activity {
             awaitingDiagLog = false;
             diagHandler.removeCallbacks(diagTimeoutTask);
             String txt = intent.getStringExtra(GestureConfig.EXTRA_DIAG_LOG_TEXT);
-            if (TextUtils.isEmpty(txt)) {
-                txt = buildLocalFallbackDiagLog();
-            }
-            showDiagLogDialog(txt);
+            showDiagLogDialog(TextUtils.isEmpty(txt) ? buildLocalFallbackDiagLog() : txt);
         }
     };
 
@@ -238,18 +177,16 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-
         if (savedInstanceState != null) {
             currentTab = Math.max(0, Math.min(2, savedInstanceState.getInt(STATE_SELECTED_TAB, TAB_APPEARANCE)));
         }
-
         theme = M3EViews.M3ETheme.resolve(this);
         M3EViews.M3ETheme.applyEdgeToEdge(this, theme.isDark);
 
         prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_PRIVATE);
         loadConfig();
-
         cachedStatusBarTop = getStatusBarHeightFallback();
+
         setContentView(buildContentView());
         refreshUi();
         switchToTab(currentTab, false);
@@ -267,12 +204,8 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onDestroy() {
         diagHandler.removeCallbacks(diagTimeoutTask);
-        try {
-            unregisterReceiver(tilesReceiver);
-        } catch (Throwable ignored) {}
-        try {
-            unregisterReceiver(diagLogReceiver);
-        } catch (Throwable ignored) {}
+        try { unregisterReceiver(tilesReceiver); } catch (Throwable ignored) {}
+        try { unregisterReceiver(diagLogReceiver); } catch (Throwable ignored) {}
         super.onDestroy();
     }
 
@@ -284,9 +217,7 @@ public class SettingsActivity extends Activity {
     private String getVersionNameLabel() {
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            if (pi.versionName != null && !pi.versionName.isEmpty()) {
-                return "v" + pi.versionName;
-            }
+            if (!TextUtils.isEmpty(pi.versionName)) return "v" + pi.versionName;
         } catch (Throwable ignored) {}
         return "v8.1";
     }
@@ -407,13 +338,10 @@ public class SettingsActivity extends Activity {
         Intent intent = new Intent(GestureConfig.ACTION_CONFIG_CHANGED);
         intent.setPackage("com.android.systemui");
         config.writeToIntent(intent);
-        try {
-            sendBroadcast(intent);
-        } catch (Throwable ignored) {}
+        try { sendBroadcast(intent); } catch (Throwable ignored) {}
         refreshUi();
     }
 
-    /** 重启 SystemUI（需 Root 权限，无权限时弹窗说明）。 */
     private void restartSystemUiWithRootCheck() {
         new Thread(() -> {
             boolean ok = false;
@@ -422,20 +350,15 @@ public class SettingsActivity extends Activity {
                         "su", "-c", "pid=$(pidof com.android.systemui); if [ -n \"$pid\" ]; then kill $pid; else killall com.android.systemui; fi"
                 });
                 ok = (p.waitFor() == 0);
-            } catch (Throwable ignored) {
-                ok = false;
-            }
+            } catch (Throwable ignored) {}
             final boolean success = ok;
             runOnUiThread(() -> {
                 if (success) {
                     Toast.makeText(this, "正在重启 SystemUI…", Toast.LENGTH_SHORT).show();
                 } else {
-                    AlertDialog dialog = new AlertDialog.Builder(this)
-                            .setTitle("未获取 Root 权限")
-                            .setMessage("重启 SystemUI 需要超级用户权限。请在 Root 管理器中授权 CapsuleBar，或手动重启系统界面。")
-                            .setPositiveButton("知道了", null)
-                            .create();
-                    showStyledDialog(dialog);
+                    TextView msg = createBodyText("重启 SystemUI 需要超级用户权限。请在 Root 管理器中授权 CapsuleBar，或手动重启系统界面。");
+                    M3EViews.M3EBottomSheet.showCustom(this, theme, "未获取 Root 权限", null, msg, false,
+                            M3EViews.M3EBottomSheet.Action.primary("知道了", true, null));
                 }
             });
         }).start();
@@ -457,22 +380,18 @@ public class SettingsActivity extends Activity {
     private void requestLiveTiles() {
         Intent req = new Intent(GestureConfig.ACTION_REQUEST_TILES);
         req.setPackage("com.android.systemui");
-        try {
-            sendBroadcast(req);
-        } catch (Throwable ignored) {}
+        try { sendBroadcast(req); } catch (Throwable ignored) {}
     }
 
     private void triggerRefreshWithSpin(M3EViews.VectorIconView icon, boolean showToast) {
         if (icon != null) {
             icon.animate().cancel();
             icon.setRotation(0f);
-            icon.animate().rotation(360f).setDuration(420L)
-                    .setInterpolator(M3EViews.springGentle()).start();
+            M3EViews.M3ESpring s = M3EViews.M3ESpring.defaultSpatial();
+            icon.animate().rotation(360f).setDuration(s.getRecommendedDurationMs()).setInterpolator(s).start();
         }
         requestLiveTiles();
-        if (showToast) {
-            Toast.makeText(this, "正在刷新快捷磁贴…", Toast.LENGTH_SHORT).show();
-        }
+        if (showToast) Toast.makeText(this, "正在刷新快捷磁贴…", Toast.LENGTH_SHORT).show();
     }
 
     private void requestAndShowDiagLog() {
@@ -482,59 +401,41 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, "正在获取诊断日志…", Toast.LENGTH_SHORT).show();
         Intent req = new Intent(GestureConfig.ACTION_REQUEST_DIAG_LOG);
         req.setPackage("com.android.systemui");
-        try {
-            sendBroadcast(req);
-        } catch (Throwable ignored) {}
+        try { sendBroadcast(req); } catch (Throwable ignored) {}
     }
 
     private String buildLocalFallbackDiagLog() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("=== CapsuleBar 诊断报告（本地兜底）===\n");
-        sb.append("提示: SystemUI 未在 1.5s 内响应诊断请求（请确认模块已勾选 SystemUI 并激活）。\n");
-        sb.append("版本: ").append(getVersionNameLabel()).append(" (").append(getVersionCodeValue()).append(") · API 101\n");
-        sb.append("设备: ").append(Build.BRAND).append(" ").append(Build.MODEL)
-                .append(" (").append(Build.DEVICE).append(")\n");
-        sb.append("系统: Android ").append(Build.VERSION.RELEASE)
-                .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
-        sb.append("构建: ").append(Build.DISPLAY).append("\n");
-        sb.append("当前配置: style=").append(config.style)
-                .append(" colorMode=").append(config.colorMode)
-                .append(" adaptive=").append(config.adaptiveWidth)
-                .append(" lockscreen=").append(config.showOnLockscreen)
-                .append(" shade=").append(config.showOnQsHeader)
-                .append(" liveTiles=").append(liveTileSpecs.size()).append("\n");
-        return sb.toString();
+        return "=== CapsuleBar 诊断报告（本地兜底）===\n"
+                + "提示: SystemUI 未在 1.5s 内响应诊断请求（请确认模块已勾选 SystemUI 并激活）。\n"
+                + "版本: " + getVersionNameLabel() + " (" + getVersionCodeValue() + ") · API 101\n"
+                + "设备: " + Build.BRAND + " " + Build.MODEL + " (" + Build.DEVICE + ")\n"
+                + "系统: Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
+                + "构建: " + Build.DISPLAY + "\n"
+                + "配置: style=" + config.style + " colorMode=" + config.colorMode
+                + " adaptive=" + config.adaptiveWidth + " lockscreen=" + config.showOnLockscreen
+                + " shade=" + config.showOnQsHeader + " liveTiles=" + liveTileSpecs.size() + "\n";
     }
 
     private void showDiagLogDialog(String logText) {
         if (isFinishing() || isDestroyed()) return;
         lastDiagLogText = (logText != null) ? logText : "";
 
-        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surface, dp(16)));
+        int p = dp(14);
+        box.setPadding(p, p, p, p);
+
         TextView tv = new TextView(this);
         tv.setText(lastDiagLogText);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextColor(theme.onSurface);
         tv.setTextIsSelectable(true);
-        int p = dp(20);
-        tv.setPadding(p, dp(12), p, dp(12));
-        sv.addView(tv, matchWrap());
+        box.addView(tv, matchWrap());
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("诊断日志")
-                .setView(sv)
-                .setPositiveButton("导出 .txt", (d, w) -> exportDiagLogToFile())
-                .setNeutralButton("复制日志", (d, w) -> {
-                    try {
-                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("CapsuleBarDiagLog", lastDiagLogText));
-                            Toast.makeText(this, "已复制诊断日志", Toast.LENGTH_SHORT).show();
-                        }
-                    } catch (Throwable ignored) {}
-                })
-                .setNegativeButton("分享", (d, w) -> {
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "诊断日志", "SystemUI 运行状态快照", box, true,
+                M3EViews.M3EBottomSheet.Action.text("分享", false, () -> {
                     try {
                         Intent share = new Intent(Intent.ACTION_SEND);
                         share.setType("text/plain");
@@ -542,9 +443,17 @@ public class SettingsActivity extends Activity {
                         share.putExtra(Intent.EXTRA_TEXT, lastDiagLogText);
                         startActivity(Intent.createChooser(share, "分享诊断日志"));
                     } catch (Throwable ignored) {}
-                })
-                .create();
-        showStyledDialog(dialog);
+                }),
+                M3EViews.M3EBottomSheet.Action.tonal("复制", false, () -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("CapsuleBarDiagLog", lastDiagLogText));
+                            Toast.makeText(this, "已复制诊断日志", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {}
+                }),
+                M3EViews.M3EBottomSheet.Action.primary("导出 .txt", true, this::exportDiagLogToFile));
     }
 
     private void exportDiagLogToFile() {
@@ -564,8 +473,7 @@ public class SettingsActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_EXPORT_DIAG_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            Uri uri = data.getData();
-            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+            try (OutputStream os = getContentResolver().openOutputStream(data.getData())) {
                 if (os != null) {
                     os.write(lastDiagLogText.getBytes(StandardCharsets.UTF_8));
                     os.flush();
@@ -577,14 +485,14 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    // ==================== 主框架布局：共享透明模糊顶栏 + 3-Tab 容器 + 底部悬浮胶囊 ====================
+    // ==================== 主界面布局 ====================
 
     private View buildContentView() {
         FrameLayout rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(theme.surface);
         rootContainer.setClipChildren(false);
 
-        // 1. 底层：3 个独立 ScrollView 组成的 Tab 内容区
+        // 1. 底层：3 个独立 ScrollView
         FrameLayout tabContainer = new FrameLayout(this);
         tabScrolls[TAB_APPEARANCE] = buildTabScroll(buildAppearanceTabContent());
         tabScrolls[TAB_CONTENT] = buildTabScroll(buildContentTabContent());
@@ -597,29 +505,28 @@ public class SettingsActivity extends Activity {
         rootContainer.addView(tabContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 2. 中层：物理顶端 y=0 起铺设的渐进式高斯模糊遮罩
-        topBarBlur = new TopBarBlurView(this, tabScrolls[currentTab], cachedStatusBarTop + dp(68), theme.surface);
+        // 2. 顶部无硬边渐进模糊遮罩（y=0 起，额外拉长 40dp 羽化过渡带）
+        topBarBlur = new TopBarBlurView(this, tabScrolls[currentTab], cachedStatusBarTop + dp(70), theme.surface);
         rootContainer.addView(topBarBlur, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, cachedStatusBarTop + dp(82), Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, cachedStatusBarTop + dp(110), Gravity.TOP));
 
-        // 3. 顶层透明标题栏 + 轻量状态行 / 异常告警 Banner
+        // 3. 顶部透明标题与轻量状态区
         topHeader = buildTopHeader();
         rootContainer.addView(topHeader, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // 动态同步顶栏真实高度至模糊层与 3 个滚动页顶部留白
-        topHeader.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            int h = bottom - top;
+        topHeader.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int h = b - t;
             if (h <= 0) return;
-            int blurH = h + dp(14);
+            int blurH = h + dp(40);
             ViewGroup.LayoutParams bLp = topBarBlur.getLayoutParams();
             if (bLp.height != blurH) {
                 bLp.height = blurH;
                 topBarBlur.setLayoutParams(bLp);
             }
             topBarBlur.updateHeaderHeight(h);
-            int topPad = h + dp(6);
-            int botPad = dp(104) + cachedNavBarBottom;
+            int topPad = h + dp(8);
+            int botPad = dp(108) + cachedNavBarBottom;
             for (ScrollView sv : tabScrolls) {
                 if (sv != null && (sv.getPaddingTop() != topPad || sv.getPaddingBottom() != botPad)) {
                     sv.setPadding(0, topPad, 0, botPad);
@@ -627,10 +534,14 @@ public class SettingsActivity extends Activity {
             }
         });
 
-        // 4. 底部居中悬浮胶囊导航栏（CircleShape，无描边）
+        // 4. 底部渐隐护垫（108dp + 导航条高度，位于悬浮胶囊导航栏正下方）
+        bottomScrim = new M3EViews.BottomScrimView(this, theme.surface);
+        rootContainer.addView(bottomScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(108) + cachedNavBarBottom, Gravity.BOTTOM));
+
+        // 5. 底部居中悬浮胶囊导航栏
         floatingNav = new M3EViews.FloatingPillNavBar(
-                this,
-                theme,
+                this, theme,
                 new String[]{"外观", "内容", "交互与更多"},
                 new int[]{
                         M3EViews.VectorIconView.ICON_APPEARANCE,
@@ -646,7 +557,6 @@ public class SettingsActivity extends Activity {
         navLp.bottomMargin = dp(12);
         rootContainer.addView(floatingNav, navLp);
 
-        // 处理系统状态栏与底部手势条安全区 Insets
         rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
             int topInset = insets.getInsets(WindowInsets.Type.statusBars()).top;
             int bottomInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
@@ -661,13 +571,18 @@ public class SettingsActivity extends Activity {
                 floatingNav.setLayoutParams(lp);
             }
 
+            ViewGroup.LayoutParams scrimLp = bottomScrim.getLayoutParams();
+            int targetScrimH = dp(108) + bottomInset;
+            if (scrimLp.height != targetScrimH) {
+                scrimLp.height = targetScrimH;
+                bottomScrim.setLayoutParams(scrimLp);
+            }
+
             int headerH = topHeader.getHeight();
-            int topPad = (headerH > 0 ? headerH : (topInset + dp(72))) + dp(6);
-            int botPad = dp(104) + bottomInset;
+            int topPad = (headerH > 0 ? headerH : (topInset + dp(72))) + dp(8);
+            int botPad = dp(108) + bottomInset;
             for (ScrollView sv : tabScrolls) {
-                if (sv != null) {
-                    sv.setPadding(0, topPad, 0, botPad);
-                }
+                if (sv != null) sv.setPadding(0, topPad, 0, botPad);
             }
             return insets;
         });
@@ -680,7 +595,6 @@ public class SettingsActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(20), cachedStatusBarTop + dp(10), dp(20), dp(8));
 
-        // 第 1 行：应用名 + 版本药丸（不与副标题重复）+ 重启 SystemUI 按钮
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -703,7 +617,7 @@ public class SettingsActivity extends Activity {
         verPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         verPill.setPadding(dp(8), dp(2), dp(8), dp(2));
         verPill.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.secondaryContainer, dp(999)));
-        M3EViews.M3ETheme.applyExpressiveTypeface(verPill, 500, true, true);
+        M3EViews.M3ETheme.applyExpressiveTypeface(verPill, 600, true, true);
         LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         verLp.leftMargin = dp(8);
@@ -716,7 +630,7 @@ public class SettingsActivity extends Activity {
         titleRow.addView(restartBtn);
         header.addView(titleRow, matchWrap());
 
-        // 第 2 行（正常已连接时）：极简轻量单行状态 + 图标级刷新按钮
+        // 正常已连接：轻量单行状态 + 图标级刷新按钮
         statusCompactRow = new LinearLayout(this);
         statusCompactRow.setOrientation(LinearLayout.HORIZONTAL);
         statusCompactRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -736,7 +650,7 @@ public class SettingsActivity extends Activity {
         statusCompactRow.addView(statusCompactText);
 
         FrameLayout compactRefreshBtn = createIconButton(
-                M3EViews.VectorIconView.ICON_REFRESH, theme.onSurfaceVariant, Color.TRANSPARENT, 28, 15, "刷新磁贴");
+                M3EViews.VectorIconView.ICON_REFRESH, theme.onSurfaceVariant, Color.TRANSPARENT, 15, "刷新磁贴");
         compactRefreshIcon = (M3EViews.VectorIconView) compactRefreshBtn.getChildAt(0);
         compactRefreshBtn.setOnClickListener(v -> triggerRefreshWithSpin(compactRefreshIcon, true));
         LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(dp(28), dp(28));
@@ -744,23 +658,23 @@ public class SettingsActivity extends Activity {
         statusCompactRow.addView(compactRefreshBtn, crLp);
         header.addView(statusCompactRow, compactLp);
 
-        // 异常态高亮 Banner（仅未激活 / 等待响应 / 磁贴为空时显示）
+        // 异常态高亮提示 Banner（errorContainer，零描边）
         statusAlertBanner = new LinearLayout(this);
         statusAlertBanner.setOrientation(LinearLayout.HORIZONTAL);
         statusAlertBanner.setGravity(Gravity.CENTER_VERTICAL);
-        statusAlertBanner.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.warnContainer, dp(18)));
+        statusAlertBanner.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.errorContainer, dp(18)));
         statusAlertBanner.setPadding(dp(14), dp(10), dp(10), dp(10));
         LinearLayout.LayoutParams alertLp = matchWrap();
         alertLp.topMargin = dp(10);
 
         statusAlertText = new TextView(this);
         statusAlertText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        statusAlertText.setTextColor(theme.onWarnContainer);
+        statusAlertText.setTextColor(theme.onErrorContainer);
         M3EViews.M3ETheme.applyExpressiveTypeface(statusAlertText, 500, false, true);
         statusAlertBanner.addView(statusAlertText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         FrameLayout alertRefreshBtn = createIconButton(
-                M3EViews.VectorIconView.ICON_REFRESH, theme.onWarnContainer, Color.TRANSPARENT, 32, 16, "重试刷新磁贴");
+                M3EViews.VectorIconView.ICON_REFRESH, theme.onErrorContainer, Color.TRANSPARENT, 16, "重试刷新磁贴");
         alertRefreshIcon = (M3EViews.VectorIconView) alertRefreshBtn.getChildAt(0);
         alertRefreshBtn.setOnClickListener(v -> triggerRefreshWithSpin(alertRefreshIcon, true));
         LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(dp(32), dp(32));
@@ -775,7 +689,7 @@ public class SettingsActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setClipToPadding(false);
         sv.setVerticalScrollBarEnabled(false);
-        sv.setPadding(0, cachedStatusBarTop + dp(78), 0, dp(104) + cachedNavBarBottom);
+        sv.setPadding(0, cachedStatusBarTop + dp(78), 0, dp(108) + cachedNavBarBottom);
         sv.addView(inner, matchWrap());
         return sv;
     }
@@ -798,10 +712,11 @@ public class SettingsActivity extends Activity {
                 sv.animate().cancel();
                 if (animate) {
                     sv.setAlpha(0f);
-                    sv.setTranslationY(dp(8));
+                    sv.setTranslationY(dp(10));
+                    M3EViews.M3ESpring s = M3EViews.M3ESpring.defaultSpatial();
                     sv.animate().alpha(1f).translationY(0f)
-                            .setDuration(240L)
-                            .setInterpolator(M3EViews.springGentle())
+                            .setDuration(s.getRecommendedDurationMs())
+                            .setInterpolator(s)
                             .start();
                 } else {
                     sv.setAlpha(1f);
@@ -812,9 +727,7 @@ public class SettingsActivity extends Activity {
                 sv.setVisibility(View.GONE);
             }
         }
-        if (topBarBlur != null) {
-            topBarBlur.setTargetScroll(tabScrolls[index]);
-        }
+        if (topBarBlur != null) topBarBlur.setTargetScroll(tabScrolls[index]);
     }
 
     // ==================== Tab 1：外观 ====================
@@ -822,192 +735,87 @@ public class SettingsActivity extends Activity {
     private LinearLayout buildAppearanceTabContent() {
         LinearLayout root = createTabRoot();
 
-        // 分组 1：形态与动效
         root.addView(createSectionHeader("形态与动效"), sectionLp(false));
         LinearLayout shapeCard = createCard();
-
-        TextView styleLabel = createRowTitle("图标显示样式");
-        shapeCard.addView(styleLabel);
-
-        LinearLayout styleBtnRow = new LinearLayout(this);
-        styleBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams sbrLp = matchWrap();
-        sbrLp.topMargin = dp(8);
+        shapeCard.addView(createRowTitle("图标显示样式"));
+        LinearLayout styleBtnRow = createRow();
         styleCapsuleBtn = createSegButton("经典胶囊");
-        styleCapsuleBtn.setOnClickListener(v -> {
-            config.style = GestureConfig.STYLE_CAPSULE;
-            saveAndBroadcast();
-        });
-        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        scLp.rightMargin = dp(4);
-        styleBtnRow.addView(styleCapsuleBtn, scLp);
-
+        styleCapsuleBtn.setOnClickListener(v -> { config.style = GestureConfig.STYLE_CAPSULE; saveAndBroadcast(); });
         styleRingBtn = createSegButton("圆环样式");
-        styleRingBtn.setOnClickListener(v -> {
-            config.style = GestureConfig.STYLE_RING;
-            saveAndBroadcast();
-        });
-        styleBtnRow.addView(styleRingBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        shapeCard.addView(styleBtnRow, sbrLp);
+        styleRingBtn.setOnClickListener(v -> { config.style = GestureConfig.STYLE_RING; saveAndBroadcast(); });
+        addSegPair(shapeCard, styleBtnRow, styleCapsuleBtn, styleRingBtn, dp(8));
 
-        ringShapeRow = new LinearLayout(this);
-        ringShapeRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rsrLp = matchWrap();
-        rsrLp.topMargin = dp(6);
+        ringShapeRow = createRow();
         ringShapeOpenBtn = createSegButton("开放圆环");
-        ringShapeOpenBtn.setOnClickListener(v -> {
-            config.ringShapeMode = GestureConfig.RING_SHAPE_OPEN;
-            saveAndBroadcast();
-        });
-        LinearLayout.LayoutParams rsoLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rsoLp.rightMargin = dp(4);
-        ringShapeRow.addView(ringShapeOpenBtn, rsoLp);
-
+        ringShapeOpenBtn.setOnClickListener(v -> { config.ringShapeMode = GestureConfig.RING_SHAPE_OPEN; saveAndBroadcast(); });
         ringShapeRoundBtn = createSegButton("完整正圆");
-        ringShapeRoundBtn.setOnClickListener(v -> {
-            config.ringShapeMode = GestureConfig.RING_SHAPE_ROUND;
-            saveAndBroadcast();
-        });
-        ringShapeRow.addView(ringShapeRoundBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        shapeCard.addView(ringShapeRow, rsrLp);
+        ringShapeRoundBtn.setOnClickListener(v -> { config.ringShapeMode = GestureConfig.RING_SHAPE_ROUND; saveAndBroadcast(); });
+        addSegPair(shapeCard, ringShapeRow, ringShapeOpenBtn, ringShapeRoundBtn, dp(6));
 
         shapeCard.addView(createDivider());
-        adaptiveWidthSwitch = addSwitchRow(shapeCard, "胶囊长度自适应", "随启用项目数量动态伸缩宽度", checked -> {
-            config.adaptiveWidth = checked;
-            saveAndBroadcast();
-        });
+        adaptiveWidthSwitch = addSwitchRow(shapeCard, "胶囊长度自适应", "随启用项目数量动态伸缩宽度", c -> { config.adaptiveWidth = c; saveAndBroadcast(); });
         shapeCard.addView(createDivider());
-        separatorDotSwitch = addSwitchRow(shapeCard, "项目间分隔点", "相邻内容间显示圆点分隔", checked -> {
-            config.capsuleSeparatorDot = checked;
-            saveAndBroadcast();
-        });
+        separatorDotSwitch = addSwitchRow(shapeCard, "项目间分隔点", "相邻内容间显示圆点分隔", c -> { config.capsuleSeparatorDot = c; saveAndBroadcast(); });
         shapeCard.addView(createDivider());
-        wavyChargeSwitch = addSwitchRow(shapeCard, "充电波浪进度条", "充电进度段显示动态波浪轨迹", checked -> {
-            config.chargingWavyProgress = checked;
-            saveAndBroadcast();
-        });
+        wavyChargeSwitch = addSwitchRow(shapeCard, "充电波浪进度条", "充电进度段显示动态波浪轨迹", c -> { config.chargingWavyProgress = c; saveAndBroadcast(); });
         root.addView(shapeCard, cardLp());
 
-        // 分组 2：尺寸与位置
         root.addView(createSectionHeader("尺寸与位置"), sectionLp(true));
         LinearLayout sizeCard = createCard();
-
-        SliderHandle scaleH = addSliderRow(sizeCard, "胶囊整体缩放", 90, null, p -> {
-            config.scalePercent = 60 + p;
-            scaleValue.setText(config.scalePercent + "%");
-        }, this::saveAndBroadcast);
-        scaleValue = scaleH.valueView;
-        scaleSeekBar = scaleH.slider;
-
+        SliderHandle sh;
+        sh = addSliderRow(sizeCard, "胶囊整体缩放", 90, null, p -> { config.scalePercent = 60 + p; scaleValue.setText(config.scalePercent + "%"); }, this::saveAndBroadcast);
+        scaleValue = sh.valueView; scaleSeekBar = sh.slider;
         sizeCard.addView(createDivider());
-        SliderHandle contentScaleH = addSliderRow(sizeCard, "内部图标与文字缩放", 60, null, p -> {
-            config.contentScalePercent = 70 + p;
-            contentScaleValue.setText(config.contentScalePercent + "%");
-        }, this::saveAndBroadcast);
-        contentScaleValue = contentScaleH.valueView;
-        contentScaleSeekBar = contentScaleH.slider;
-
+        sh = addSliderRow(sizeCard, "内部图标与文字缩放", 60, null, p -> { config.contentScalePercent = 70 + p; contentScaleValue.setText(config.contentScalePercent + "%"); }, this::saveAndBroadcast);
+        contentScaleValue = sh.valueView; contentScaleSeekBar = sh.slider;
         sizeCard.addView(createDivider());
-        SliderHandle weightH = addSliderRow(sizeCard, "文字与图标粗细", 5, null, p -> {
-            config.fontWeight = 400 + p * 100;
-            fontWeightValue.setText(formatFontWeight(config.fontWeight));
-        }, this::saveAndBroadcast);
-        fontWeightValue = weightH.valueView;
-        fontWeightSeekBar = weightH.slider;
-
+        sh = addSliderRow(sizeCard, "文字与图标粗细", 5, null, p -> { config.fontWeight = 400 + p * 100; fontWeightValue.setText(formatFontWeight(config.fontWeight)); }, this::saveAndBroadcast);
+        fontWeightValue = sh.valueView; fontWeightSeekBar = sh.slider;
         sizeCard.addView(createDivider());
-        SliderHandle offXH = addSliderRow(sizeCard, "水平微调 (X)", 72, null, p -> {
-            config.offsetXdp = p - 36;
-            offsetXValue.setText(formatDpOffset(config.offsetXdp));
-        }, this::saveAndBroadcast);
-        offsetXValue = offXH.valueView;
-        offsetXSeekBar = offXH.slider;
-
+        sh = addSliderRow(sizeCard, "水平微调 (X)", 72, null, p -> { config.offsetXdp = p - 36; offsetXValue.setText(formatDpOffset(config.offsetXdp)); }, this::saveAndBroadcast);
+        offsetXValue = sh.valueView; offsetXSeekBar = sh.slider;
         sizeCard.addView(createDivider());
-        SliderHandle offYH = addSliderRow(sizeCard, "垂直微调 (Y)", 24, null, p -> {
-            config.offsetYdp = p - 12;
-            offsetYValue.setText(formatDpOffset(config.offsetYdp));
-        }, this::saveAndBroadcast);
-        offsetYValue = offYH.valueView;
-        offsetYSeekBar = offYH.slider;
-
+        sh = addSliderRow(sizeCard, "垂直微调 (Y)", 24, null, p -> { config.offsetYdp = p - 12; offsetYValue.setText(formatDpOffset(config.offsetYdp)); }, this::saveAndBroadcast);
+        offsetYValue = sh.valueView; offsetYSeekBar = sh.slider;
         sizeCard.addView(createDivider());
-        SliderHandle gapH = addSliderRow(sizeCard, "电量与网络图标间距", 16, null, p -> {
-            config.innerGapDp = p - 8;
-            innerGapValue.setText(formatDpOffset(config.innerGapDp));
-        }, this::saveAndBroadcast);
-        innerGapValue = gapH.valueView;
-        innerGapSeekBar = gapH.slider;
-
+        sh = addSliderRow(sizeCard, "电量与网络图标间距", 16, null, p -> { config.innerGapDp = p - 8; innerGapValue.setText(formatDpOffset(config.innerGapDp)); }, this::saveAndBroadcast);
+        innerGapValue = sh.valueView; innerGapSeekBar = sh.slider;
         root.addView(sizeCard, cardLp());
 
-        // 分组 3：色彩与告警
         root.addView(createSectionHeader("色彩与告警"), sectionLp(true));
         LinearLayout colorCard = createCard();
-
         colorModeValue = addChevronRow(colorCard, "强调色模式", this::showColorModePicker);
 
         customColorBox = new LinearLayout(this);
         customColorBox.setOrientation(LinearLayout.VERTICAL);
         customColorBox.addView(createDivider());
-        chargeSwatch = addColorRow(customColorBox, "充电进度条", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> {
-            config.customChargeColor = c;
-            saveAndBroadcast();
-        }));
+        chargeSwatch = addColorRow(customColorBox, "充电进度条", () -> showColorPicker("充电进度条颜色", config.customChargeColor, c -> { config.customChargeColor = c; saveAndBroadcast(); }));
         customColorBox.addView(createDivider());
-        fastChargeSwatch = addColorRow(customColorBox, "快充进度条 (>10W)", () -> showColorPicker("快充进度条颜色", config.customFastChargeColor, c -> {
-            config.customFastChargeColor = c;
-            saveAndBroadcast();
-        }));
+        fastChargeSwatch = addColorRow(customColorBox, "快充进度条 (>10W)", () -> showColorPicker("快充进度条颜色", config.customFastChargeColor, c -> { config.customFastChargeColor = c; saveAndBroadcast(); }));
         customColorBox.addView(createDivider());
-        lowBattSwatch = addColorRow(customColorBox, "低电量警告条", () -> showColorPicker("低电量警告条颜色", config.customLowBattColor, c -> {
-            config.customLowBattColor = c;
-            saveAndBroadcast();
-        }));
+        lowBattSwatch = addColorRow(customColorBox, "低电量警告条", () -> showColorPicker("低电量警告条颜色", config.customLowBattColor, c -> { config.customLowBattColor = c; saveAndBroadcast(); }));
         customColorBox.addView(createDivider());
-        powerSaveSwatch = addColorRow(customColorBox, "省电模式进度条", () -> showColorPicker("省电模式颜色", config.customPowerSaveColor, c -> {
-            config.customPowerSaveColor = c;
-            saveAndBroadcast();
-        }));
+        powerSaveSwatch = addColorRow(customColorBox, "省电模式进度条", () -> showColorPicker("省电模式颜色", config.customPowerSaveColor, c -> { config.customPowerSaveColor = c; saveAndBroadcast(); }));
         customColorBox.addView(createDivider());
-        vpnSwatch = addColorRow(customColorBox, "隧道网络指示", () -> showColorPicker("隧道网络颜色", config.customVpnColor, c -> {
-            config.customVpnColor = c;
-            saveAndBroadcast();
-        }));
+        vpnSwatch = addColorRow(customColorBox, "隧道网络指示", () -> showColorPicker("隧道网络颜色", config.customVpnColor, c -> { config.customVpnColor = c; saveAndBroadcast(); }));
         colorCard.addView(customColorBox, matchWrap());
 
         colorCard.addView(createDivider());
-        capsuleFillSwitch = addSwitchRow(colorCard, "胶囊内背景填充", "自定义内部底色与不透明度", checked -> {
-            config.capsuleFillEnabled = checked;
-            saveAndBroadcast();
-        });
-
+        capsuleFillSwitch = addSwitchRow(colorCard, "胶囊内背景填充", "自定义内部底色与不透明度", c -> { config.capsuleFillEnabled = c; saveAndBroadcast(); });
         capsuleFillColorBox = new LinearLayout(this);
         capsuleFillColorBox.setOrientation(LinearLayout.VERTICAL);
         capsuleFillColorBox.addView(createDivider());
-        SliderHandle alphaH = addSliderRow(capsuleFillColorBox, "填充不透明度", 100, null, p -> {
-            config.capsuleFillAlpha = p;
-            fillAlphaValue.setText(p + "%");
-        }, this::saveAndBroadcast);
-        fillAlphaValue = alphaH.valueView;
-        fillAlphaSeekBar = alphaH.slider;
+        sh = addSliderRow(capsuleFillColorBox, "填充不透明度", 100, null, p -> { config.capsuleFillAlpha = p; fillAlphaValue.setText(p + "%"); }, this::saveAndBroadcast);
+        fillAlphaValue = sh.valueView; fillAlphaSeekBar = sh.slider;
         capsuleFillColorBox.addView(createDivider());
-        capsuleFillSwatch = addColorRow(capsuleFillColorBox, "胶囊填充颜色", () -> showFillColorPicker("胶囊填充颜色", config.capsuleFillColor, c -> {
-            config.capsuleFillColor = c;
-            saveAndBroadcast();
-        }));
+        capsuleFillSwatch = addColorRow(capsuleFillColorBox, "胶囊填充颜色", () -> showFillColorPicker("胶囊填充颜色", config.capsuleFillColor, c -> { config.capsuleFillColor = c; saveAndBroadcast(); }));
         colorCard.addView(capsuleFillColorBox, matchWrap());
 
         colorCard.addView(createDivider());
-        SliderHandle lowBattH = addSliderRow(colorCard, "低电量红条阈值", 50, "点按右侧数值精确输入（0% 关闭）", p -> {
-            config.lowBattThreshold = p;
-            lowBattValue.setText(formatThreshold(p));
-        }, this::saveAndBroadcast);
-        lowBattValue = lowBattH.valueView;
-        lowBattSeekBar = lowBattH.slider;
+        sh = addSliderRow(colorCard, "低电量红条阈值", 50, "点按右侧数值精确输入（0% 关闭）", p -> { config.lowBattThreshold = p; lowBattValue.setText(formatThreshold(p)); }, this::saveAndBroadcast);
+        lowBattValue = sh.valueView; lowBattSeekBar = sh.slider;
         lowBattValue.setOnClickListener(v -> showManualThresholdDialog());
-        M3EViews.attachSpringPress(lowBattValue, 0.92f);
-
+        M3EViews.attachSpringPress(lowBattValue, 0.90f);
         root.addView(colorCard, cardLp());
         return root;
     }
@@ -1017,11 +825,9 @@ public class SettingsActivity extends Activity {
     private LinearLayout buildContentTabContent() {
         LinearLayout root = createTabRoot();
 
-        // 分组 1：胶囊数据项
         root.addView(createSectionHeader("胶囊数据项"), sectionLp(false));
         LinearLayout dataCard = createCard();
-
-        SliderHandle maxH = addSliderRow(dataCard, "胶囊最大显示上限", 6, null, p -> {
+        SliderHandle sh = addSliderRow(dataCard, "胶囊最大显示上限", 6, null, p -> {
             config.capsuleMaxItems = GestureConfig.MIN_CAPSULE_ITEMS + p;
             capsuleMaxItemsValue.setText(config.capsuleMaxItems + " 项");
         }, () -> {
@@ -1029,95 +835,45 @@ public class SettingsActivity extends Activity {
                     GestureConfig.parseCapsuleItems(config.capsuleItems, config.capsuleMaxItems));
             saveAndBroadcast();
         });
-        capsuleMaxItemsValue = maxH.valueView;
-        capsuleMaxItemsSeekBar = maxH.slider;
-
+        capsuleMaxItemsValue = sh.valueView; capsuleMaxItemsSeekBar = sh.slider;
         dataCard.addView(createDivider());
         capsuleItemsValue = addChevronRow(dataCard, "胶囊模式显示内容", this::showCapsuleItemsPicker);
-
         dataCard.addView(createDivider());
         addChevronRowWithSub(dataCard, "调整胶囊内显示顺序", "自定义从左到右排列", this::showCapsuleOrderDialog);
-
         dataCard.addView(createDivider());
         ringCenterItemValue = addChevronRow(dataCard, "圆环模式中心内容", this::showRingCenterItemPicker);
-
         root.addView(dataCard, cardLp());
 
-        // 分组 2：网络与信号
         root.addView(createSectionHeader("网络与信号"), sectionLp(true));
         LinearLayout netCard = createCard();
-
-        TextView cellLabel = createRowTitle("移动数据显示样式");
-        netCard.addView(cellLabel);
-
-        LinearLayout cellBtnRow = new LinearLayout(this);
-        cellBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams cbrLp = matchWrap();
-        cbrLp.topMargin = dp(8);
+        netCard.addView(createRowTitle("移动数据显示样式"));
+        LinearLayout cellBtnRow = createRow();
         cellModeIconBtn = createSegButton("流量图标");
-        cellModeIconBtn.setOnClickListener(v -> {
-            config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
-            saveAndBroadcast();
-        });
-        LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cmLp.rightMargin = dp(4);
-        cellBtnRow.addView(cellModeIconBtn, cmLp);
-
+        cellModeIconBtn.setOnClickListener(v -> { config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON; saveAndBroadcast(); });
         cellModeGenBtn = createSegButton("4G / 5G");
-        cellModeGenBtn.setOnClickListener(v -> {
-            config.cellDisplayMode = GestureConfig.CELL_DISPLAY_GEN;
-            saveAndBroadcast();
-        });
-        cellBtnRow.addView(cellModeGenBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        netCard.addView(cellBtnRow, cbrLp);
+        cellModeGenBtn.setOnClickListener(v -> { config.cellDisplayMode = GestureConfig.CELL_DISPLAY_GEN; saveAndBroadcast(); });
+        addSegPair(netCard, cellBtnRow, cellModeIconBtn, cellModeGenBtn, dp(8));
 
         netCard.addView(createDivider());
-        showWifiIconSwitch = addSwitchRow(netCard, "显示 Wi-Fi 图标", "关闭后胶囊宽度自动收窄", checked -> {
-            config.showWifiIcon = checked;
-            saveAndBroadcast();
-        });
+        showWifiIconSwitch = addSwitchRow(netCard, "显示 Wi-Fi 图标", "关闭后胶囊宽度自动收窄", c -> { config.showWifiIcon = c; saveAndBroadcast(); });
         netCard.addView(createDivider());
-        showSignalDotsSwitch = addSwitchRow(netCard, "显示信号点阵", "关闭后保留完整电量进度环", checked -> {
-            config.showSignalDots = checked;
-            saveAndBroadcast();
-        });
+        showSignalDotsSwitch = addSwitchRow(netCard, "显示信号点阵", "关闭后保留完整电量进度环", c -> { config.showSignalDots = c; saveAndBroadcast(); });
         netCard.addView(createDivider());
-        singleDataSimSwitch = addSwitchRow(netCard, "仅显示上网卡信号", "双卡时仅显示当前上网卡单排", checked -> {
-            config.singleDataSim = checked;
-            saveAndBroadcast();
-        });
+        singleDataSimSwitch = addSwitchRow(netCard, "仅显示上网卡信号", "双卡时仅显示当前上网卡单排", c -> { config.singleDataSim = c; saveAndBroadcast(); });
         netCard.addView(createDivider());
-        noSimBottomBatterySwitch = addSwitchRow(netCard, "无卡底部显示电量%", "无 SIM 卡时在底部空位显示", checked -> {
-            config.noSimBottomBattery = checked;
-            saveAndBroadcast();
-        });
+        noSimBottomBatterySwitch = addSwitchRow(netCard, "无卡底部显示电量%", "无 SIM 卡时在底部空位显示", c -> { config.noSimBottomBattery = c; saveAndBroadcast(); });
         root.addView(netCard, cardLp());
 
-        // 分组 3：覆盖与防烧屏
         root.addView(createSectionHeader("覆盖与防烧屏"), sectionLp(true));
         LinearLayout scopeCard = createCard();
-
-        lockscreenSwitch = addSwitchRow(scopeCard, "覆盖锁屏状态栏", "隐藏锁屏原生电池与信号图标", checked -> {
-            config.showOnLockscreen = checked;
-            saveAndBroadcast();
-        });
+        lockscreenSwitch = addSwitchRow(scopeCard, "覆盖锁屏状态栏", "隐藏锁屏原生电池与信号图标", c -> { config.showOnLockscreen = c; saveAndBroadcast(); });
         scopeCard.addView(createDivider());
-        qsHeaderSwitch = addSwitchRow(scopeCard, "覆盖下拉状态栏", "在通知与快捷设置顶栏显示胶囊", checked -> {
-            config.showOnQsHeader = checked;
-            saveAndBroadcast();
-        });
+        qsHeaderSwitch = addSwitchRow(scopeCard, "覆盖下拉状态栏", "在通知与快捷设置顶栏显示胶囊", c -> { config.showOnQsHeader = c; saveAndBroadcast(); });
         scopeCard.addView(createDivider());
-        shadeGlideSwitch = addSwitchRow(scopeCard, "下拉连贯过渡动画", "随手势在桌面与顶栏间滑行", checked -> {
-            config.shadeGlideAnim = checked;
-            saveAndBroadcast();
-        });
+        shadeGlideSwitch = addSwitchRow(scopeCard, "下拉连贯过渡动画", "随手势在桌面与顶栏间滑行", c -> { config.shadeGlideAnim = c; saveAndBroadcast(); });
         scopeCard.addView(createDivider());
-        antiBurnInSwitch = addSwitchRow(scopeCard, "防烧屏（轨道微移）", "定期微移绘制坐标降低 OLED 损耗", checked -> {
-            config.antiBurnIn = checked;
-            saveAndBroadcast();
-        });
+        antiBurnInSwitch = addSwitchRow(scopeCard, "防烧屏（轨道微移）", "定期微移绘制坐标降低 OLED 损耗", c -> { config.antiBurnIn = c; saveAndBroadcast(); });
         root.addView(scopeCard, cardLp());
-
         return root;
     }
 
@@ -1126,57 +882,36 @@ public class SettingsActivity extends Activity {
     private LinearLayout buildMoreTabContent() {
         LinearLayout root = createTabRoot();
 
-        // 分组 1：触摸手势与反馈
         root.addView(createSectionHeader("触摸手势与反馈"), sectionLp(false));
         LinearLayout gestureCard = createCard();
-
         tapActionValue = addChevronRow(gestureCard, "单击胶囊", () -> showActionPicker(GESTURE_TAP));
         tapTileContainer = addTileSelectorBlock(gestureCard, GESTURE_TAP);
         tapTileValue = (TextView) tapTileContainer.getTag();
-
         gestureCard.addView(createDivider());
         doubleTapActionValue = addChevronRow(gestureCard, "双击胶囊", () -> showActionPicker(GESTURE_DOUBLE_TAP));
         doubleTapTileContainer = addTileSelectorBlock(gestureCard, GESTURE_DOUBLE_TAP);
         doubleTapTileValue = (TextView) doubleTapTileContainer.getTag();
-
         gestureCard.addView(createDivider());
         longActionValue = addChevronRow(gestureCard, "长按胶囊", () -> showActionPicker(GESTURE_LONG_PRESS));
         longTileContainer = addTileSelectorBlock(gestureCard, GESTURE_LONG_PRESS);
         longTileValue = (TextView) longTileContainer.getTag();
-
         gestureCard.addView(createDivider());
-        hapticSwitch = addSwitchRow(gestureCard, "触感反馈", "触发手势时轻震动提示", checked -> {
-            config.hapticEnabled = checked;
-            saveAndBroadcast();
-        });
+        hapticSwitch = addSwitchRow(gestureCard, "触感反馈", "触发手势时轻震动提示", c -> { config.hapticEnabled = c; saveAndBroadcast(); });
         gestureCard.addView(createDivider());
-        toastSwitch = addSwitchRow(gestureCard, "操作提示 Toast", "执行动作后弹出简短提示", checked -> {
-            config.toastEnabled = checked;
-            saveAndBroadcast();
-        });
+        toastSwitch = addSwitchRow(gestureCard, "操作提示 Toast", "执行动作后弹出简短提示", c -> { config.toastEnabled = c; saveAndBroadcast(); });
         root.addView(gestureCard, cardLp());
 
-        // 分组 2：硬件与偏好
         root.addView(createSectionHeader("硬件与偏好"), sectionLp(true));
         LinearLayout prefCard = createCard();
-
-        dualCellSwitch = addSwitchRow(prefCard, "双电芯功率翻倍（×2）", "双电芯读数减半时开启校正", checked -> {
-            config.dualCellBattery = checked;
-            saveAndBroadcast();
-        });
+        dualCellSwitch = addSwitchRow(prefCard, "双电芯功率翻倍（×2）", "双电芯读数减半时开启校正", c -> { config.dualCellBattery = c; saveAndBroadcast(); });
         prefCard.addView(createDivider());
-        hideLauncherIconSwitch = addSwitchRow(prefCard, "隐藏桌面图标", "仍可从 LSPosed 模块列表进入", checked -> setLauncherIconHidden(checked, true));
+        hideLauncherIconSwitch = addSwitchRow(prefCard, "隐藏桌面图标", "仍可从 LSPosed 模块列表进入", c -> setLauncherIconHidden(c, true));
         prefCard.addView(createDivider());
-        christmasSnowBadgeSwitch = addSwitchRow(prefCard, "状态栏圣诞小红帽", "在胶囊右上角装饰迷你小红帽", checked -> {
-            config.christmasSnowBadge = checked;
-            saveAndBroadcast();
-        });
+        christmasSnowBadgeSwitch = addSwitchRow(prefCard, "状态栏圣诞小红帽", "在胶囊右上角装饰迷你小红帽", c -> { config.christmasSnowBadge = c; saveAndBroadcast(); });
         root.addView(prefCard, cardLp());
 
-        // 分组 3：维护与关于
         root.addView(createSectionHeader("维护与关于"), sectionLp(true));
         LinearLayout maintCard = createCard();
-
         addChevronRowWithSub(maintCard, "刷新磁贴", "重新向系统界面获取磁贴列表", () -> {
             requestLiveTiles();
             Toast.makeText(this, "正在刷新快捷磁贴…", Toast.LENGTH_SHORT).show();
@@ -1190,20 +925,35 @@ public class SettingsActivity extends Activity {
         maintCard.addView(createDivider());
         addAboutEntryRow(maintCard, "关于 CapsuleBar", getVersionNameLabel(),
                 () -> startActivity(new Intent(this, AboutActivity.class)));
-
         root.addView(maintCard, cardLp());
         return root;
     }
 
-    // ==================== 通用组件构造（全局无描边 24dp 圆角卡片） ====================
+    // ==================== 控件构造（全局零描边 surfaceContainerLow 24dp 卡片） ====================
 
     private LinearLayout createCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainer, dp(24)));
+        card.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainerLow, dp(24)));
         int p = dp(16);
         card.setPadding(p, dp(12), p, dp(12));
         return card;
+    }
+
+    private LinearLayout createRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        return row;
+    }
+
+    private void addSegPair(LinearLayout parent, LinearLayout row, Button left, Button right, int topMarginPx) {
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = topMarginPx;
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lLp.rightMargin = dp(4);
+        row.addView(left, lLp);
+        row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        parent.addView(row, lp);
     }
 
     private TextView createSectionHeader(String text) {
@@ -1224,11 +974,21 @@ public class SettingsActivity extends Activity {
         return tv;
     }
 
+    private TextView createBodyText(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(theme.onSurfaceVariant);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tv.setLineSpacing(dp(4), 1f);
+        M3EViews.M3ETheme.applyExpressiveTypeface(tv, 400, false, false);
+        return tv;
+    }
+
     private Button createTonalButton(String text) {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        M3EViews.M3ETheme.applyExpressiveTypeface(btn, 500, true, false);
+        M3EViews.M3ETheme.applyExpressiveTypeface(btn, 600, true, false);
         M3EViews.styleTonalPillButton(btn, theme.secondaryContainer, theme.onSecondaryContainer, dp(999));
         btn.setPadding(dp(14), dp(7), dp(14), dp(7));
         btn.setMinHeight(dp(36));
@@ -1248,7 +1008,7 @@ public class SettingsActivity extends Activity {
         return btn;
     }
 
-    private FrameLayout createIconButton(int iconType, int iconColor, int bgColor, int sizeDp, int iconDp, String desc) {
+    private FrameLayout createIconButton(int iconType, int iconColor, int bgColor, int iconDp, String desc) {
         FrameLayout box = new FrameLayout(this);
         box.setClickable(true);
         box.setFocusable(true);
@@ -1258,7 +1018,7 @@ public class SettingsActivity extends Activity {
         }
         M3EViews.VectorIconView icon = new M3EViews.VectorIconView(this, iconType, iconColor);
         box.addView(icon, new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER));
-        M3EViews.attachSpringPress(box, 0.88f);
+        M3EViews.attachSpringPress(box, 0.86f);
         return box;
     }
 
@@ -1287,34 +1047,29 @@ public class SettingsActivity extends Activity {
 
     private SliderHandle addSliderRow(LinearLayout parent, String title, int max, String subHint,
                                       IntConsumer onProgress, Runnable onStop) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView tvTitle = createRowTitle(title);
-        row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(createRowTitle(title), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvVal = new TextView(this);
         tvVal.setTextColor(theme.primary);
         tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        M3EViews.M3ETheme.applyExpressiveTypeface(tvVal, 500, true, true);
+        M3EViews.M3ETheme.applyExpressiveTypeface(tvVal, 600, true, true);
         row.addView(tvVal);
         parent.addView(row, matchWrap());
 
         if (!TextUtils.isEmpty(subHint)) {
-            TextView tvSub = new TextView(this);
-            tvSub.setText(subHint);
-            tvSub.setTextColor(theme.onSurfaceVariant);
+            TextView tvSub = createBodyText(subHint);
             tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             tvSub.setSingleLine(true);
             tvSub.setEllipsize(TextUtils.TruncateAt.END);
-            M3EViews.M3ETheme.applyExpressiveTypeface(tvSub, 400, false, false);
             LinearLayout.LayoutParams subLp = matchWrap();
             subLp.topMargin = dp(2);
             parent.addView(tvSub, subLp);
         }
 
-        M3EViews.M3ESlider sb = new M3EViews.M3ESlider(this, theme.primary, theme.secondaryContainer);
+        // 未激活轨道严格对齐 surfaceContainerHighest
+        M3EViews.M3ESlider sb = new M3EViews.M3ESlider(this, theme.primary, theme.surfaceContainerHighest);
         sb.setMax(max);
         sb.setOnChangeListener(new M3EViews.M3ESlider.OnChangeListener() {
             @Override
@@ -1322,46 +1077,36 @@ public class SettingsActivity extends Activity {
                 if (fromUser) onProgress.accept(progress);
             }
             @Override
-            public void onStopTrackingTouch(M3EViews.M3ESlider slider) {
-                onStop.run();
-            }
+            public void onStopTrackingTouch(M3EViews.M3ESlider slider) { onStop.run(); }
         });
-        LinearLayout.LayoutParams sbLp = matchWrap();
-        sbLp.topMargin = dp(4);
-        parent.addView(sb, sbLp);
+        parent.addView(sb, matchWrap());
         return new SliderHandle(tvVal, sb);
     }
 
     private M3EViews.M3ESwitch addSwitchRow(LinearLayout parent, String title, String desc, OnSwitchChange listener) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(2), 0, dp(2));
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
-
         textCol.addView(createRowTitle(title));
-
         if (!TextUtils.isEmpty(desc)) {
-            TextView tvDesc = new TextView(this);
-            tvDesc.setText(desc);
-            tvDesc.setTextColor(theme.onSurfaceVariant);
+            TextView tvDesc = createBodyText(desc);
             tvDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             tvDesc.setSingleLine(true);
             tvDesc.setEllipsize(TextUtils.TruncateAt.END);
-            M3EViews.M3ETheme.applyExpressiveTypeface(tvDesc, 400, false, false);
             LinearLayout.LayoutParams dLp = matchWrap();
             dLp.topMargin = dp(2);
             textCol.addView(tvDesc, dLp);
         }
-
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tcLp.rightMargin = dp(12);
         row.addView(textCol, tcLp);
 
+        // 关闭态轨道严格对齐 surfaceContainerHighest
         M3EViews.M3ESwitch sw = new M3EViews.M3ESwitch(
-                this, theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.outline);
+                this, theme.primary, theme.onPrimary, theme.surfaceContainerHighest, theme.outline);
         sw.setOnCheckedChangeListener((view, isChecked) -> listener.onChanged(isChecked));
         row.addView(sw);
 
@@ -1372,8 +1117,7 @@ public class SettingsActivity extends Activity {
     }
 
     private TextView addChevronRow(LinearLayout parent, String title, Runnable onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(4), 0, dp(4));
         row.setClickable(true);
@@ -1390,7 +1134,7 @@ public class SettingsActivity extends Activity {
         tvValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         tvValue.setSingleLine(true);
         tvValue.setEllipsize(TextUtils.TruncateAt.END);
-        M3EViews.M3ETheme.applyExpressiveTypeface(tvValue, 400, false, true);
+        M3EViews.M3ETheme.applyExpressiveTypeface(tvValue, 500, false, true);
         LinearLayout.LayoutParams valLp = matchWrap();
         valLp.topMargin = dp(2);
         textCol.addView(tvValue, valLp);
@@ -1398,18 +1142,14 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tcLp.rightMargin = dp(10);
         row.addView(textCol, tcLp);
-
-        M3EViews.VectorIconView chevron = new M3EViews.VectorIconView(
-                this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant);
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
-
+        row.addView(new M3EViews.VectorIconView(this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant),
+                new LinearLayout.LayoutParams(dp(16), dp(16)));
         parent.addView(row, matchWrap());
         return tvValue;
     }
 
     private void addChevronRowWithSub(LinearLayout parent, String title, String subtitle, Runnable onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(4), 0, dp(4));
         row.setClickable(true);
@@ -1420,34 +1160,25 @@ public class SettingsActivity extends Activity {
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
         textCol.addView(createRowTitle(title));
-
         if (!TextUtils.isEmpty(subtitle)) {
-            TextView tvSub = new TextView(this);
-            tvSub.setText(subtitle);
-            tvSub.setTextColor(theme.onSurfaceVariant);
+            TextView tvSub = createBodyText(subtitle);
             tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             tvSub.setSingleLine(true);
             tvSub.setEllipsize(TextUtils.TruncateAt.END);
-            M3EViews.M3ETheme.applyExpressiveTypeface(tvSub, 400, false, false);
             LinearLayout.LayoutParams subLp = matchWrap();
             subLp.topMargin = dp(2);
             textCol.addView(tvSub, subLp);
         }
-
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tcLp.rightMargin = dp(10);
         row.addView(textCol, tcLp);
-
-        M3EViews.VectorIconView chevron = new M3EViews.VectorIconView(
-                this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant);
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
-
+        row.addView(new M3EViews.VectorIconView(this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant),
+                new LinearLayout.LayoutParams(dp(16), dp(16)));
         parent.addView(row, matchWrap());
     }
 
     private void addAboutEntryRow(LinearLayout parent, String title, String versionTag, Runnable onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(6), 0, dp(6));
         row.setClickable(true);
@@ -1455,9 +1186,7 @@ public class SettingsActivity extends Activity {
         row.setOnClickListener(v -> onClick.run());
         M3EViews.attachSpringPress(row, 0.985f);
 
-        TextView tvTitle = createRowTitle(title);
-        row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
+        row.addView(createRowTitle(title), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView tvVer = new TextView(this);
         tvVer.setText(versionTag);
         tvVer.setTextColor(theme.onSurfaceVariant);
@@ -1467,17 +1196,13 @@ public class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vLp.rightMargin = dp(6);
         row.addView(tvVer, vLp);
-
-        M3EViews.VectorIconView chevron = new M3EViews.VectorIconView(
-                this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant);
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
-
+        row.addView(new M3EViews.VectorIconView(this, M3EViews.VectorIconView.ICON_CHEVRON, theme.onSurfaceVariant),
+                new LinearLayout.LayoutParams(dp(16), dp(16)));
         parent.addView(row, matchWrap());
     }
 
     private View addColorRow(LinearLayout parent, String label, Runnable onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(4), 0, dp(4));
         row.setClickable(true);
@@ -1490,8 +1215,7 @@ public class SettingsActivity extends Activity {
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View swatch = new View(this);
-        int sz = dp(24);
-        row.addView(swatch, new LinearLayout.LayoutParams(sz, sz));
+        row.addView(swatch, new LinearLayout.LayoutParams(dp(24), dp(24)));
         parent.addView(row, matchWrap());
         return swatch;
     }
@@ -1500,10 +1224,8 @@ public class SettingsActivity extends Activity {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.OVAL);
         gd.setColor(color);
-        // 仅在浅/白圆点需要区分底色时使用极淡轮廓，避免白色色点隐身
-        int rgb = color & 0x00FFFFFF;
-        if (rgb == 0xFFFFFF || Color.luminance(color) > 0.85f) {
-            gd.setStroke(Math.max(1, dp(1)), (theme.onSurface & 0x00FFFFFF) | 0x28000000);
+        if ((color & 0x00FFFFFF) == 0xFFFFFF || Color.luminance(color) > 0.85f) {
+            gd.setStroke(Math.max(1, dp(1)), M3EViews.M3ETheme.withAlpha(theme.onSurface, 0.16f));
         }
         swatch.setBackground(gd);
     }
@@ -1514,17 +1236,13 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams boxLp = matchWrap();
         boxLp.topMargin = dp(8);
 
-        TextView tvTile = new TextView(this);
-        tvTile.setTextColor(theme.onSurfaceVariant);
+        TextView tvTile = createBodyText("");
         tvTile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        M3EViews.M3ETheme.applyExpressiveTypeface(tvTile, 400, false, false);
         LinearLayout.LayoutParams tvLp = matchWrap();
         tvLp.bottomMargin = dp(8);
         box.addView(tvTile, tvLp);
 
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-
+        LinearLayout btnRow = createRow();
         Button pickBtn = createTonalButton("从快捷面板选择");
         pickBtn.setOnClickListener(v -> showLiveTilePicker(gestureType));
         LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1541,71 +1259,65 @@ public class SettingsActivity extends Activity {
         return box;
     }
 
-    // ==================== 弹窗交互（28dp 无描边 M3E Dialog） ====================
-
-    private void showStyledDialog(AlertDialog dialog) {
-        dialog.show();
-        M3EViews.M3ETheme.styleDialog(dialog, theme, getResources().getDisplayMetrics().density);
-    }
+    // ==================== 全量 MD3E Modal Bottom Sheet 弹窗 ====================
 
     private void showVisualRulesDialog() {
-        TextView tv = new TextView(this);
-        tv.setText("• 样式与点阵：支持经典胶囊与圆环样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；双卡双行（上 SIM1 下 SIM2）。\n\n"
-                + "• 网络图标：Wi-Fi 在线显示 Wi-Fi 图标，移动数据时切换为双箭头或制式文字，均未连接时显示暗图标。\n\n"
-                + "• 电量条与着色：支持跟随系统莫奈取色、Pixel 原生融合或自定义色板；内部文字随背景自动反色。\n\n"
-                + "• 隧道网络：在线时着色对应通道与信号点，并隐藏状态栏原生钥匙图标。\n\n"
-                + "• 部分开关修改后若未立即生效，可通过右上角重启 SystemUI 应用。");
-        tv.setTextColor(theme.onSurfaceVariant);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        tv.setLineSpacing(dp(4), 1f);
-        M3EViews.M3ETheme.applyExpressiveTypeface(tv, 400, false, false);
-        tv.setPadding(dp(24), dp(14), dp(24), dp(8));
-
-        ScrollView sv = new ScrollView(this);
-        sv.addView(tv, matchWrap());
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("视觉行为说明")
-                .setView(sv)
-                .setPositiveButton("知道了", null)
-                .create();
-        showStyledDialog(dialog);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        String[][] rules = new String[][]{
+                {"样式与点阵", "支持经典胶囊与圆环样式；5G 显示 5 颗点，4G 及其他显示 4 颗点；双卡双行（上 SIM1 下 SIM2）。"},
+                {"网络图标", "Wi-Fi 在线显示 Wi-Fi 图标，移动数据时切换为双箭头或制式文字，未连接时显示暗图标。"},
+                {"电量条与着色", "支持莫奈取色、Pixel 原生融合或自定义色板；内部文字随背景亮度自动反色。"},
+                {"隧道网络指示", "在线时着色对应通道与信号点，并隐藏状态栏原生钥匙图标。"},
+                {"生效提示", "部分开关修改后若未立即生效，可通过右上角重启 SystemUI 应用。"}
+        };
+        for (int i = 0; i < rules.length; i++) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainer, dp(16)));
+            card.setPadding(dp(16), dp(12), dp(16), dp(12));
+            TextView t = createRowTitle(rules[i][0]);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            card.addView(t);
+            TextView d = createBodyText(rules[i][1]);
+            d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+            LinearLayout.LayoutParams dlp = matchWrap();
+            dlp.topMargin = dp(4);
+            card.addView(d, dlp);
+            LinearLayout.LayoutParams lp = matchWrap();
+            if (i > 0) lp.topMargin = dp(8);
+            wrap.addView(card, lp);
+        }
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "视觉行为说明", null, wrap, true,
+                M3EViews.M3EBottomSheet.Action.primary("知道了", true, null));
     }
 
     private void showResetConfirmDialog() {
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("恢复默认设置")
-                .setMessage("将重置样式、缩放、微调、颜色、数据项与手势为默认值。")
-                .setPositiveButton("确定", (d, w) -> {
+        TextView msg = createBodyText("将重置样式、缩放、微调、颜色、数据项与手势为默认值，并恢复桌面图标。");
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "恢复默认设置", null, msg, false,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.primary("恢复默认", true, () -> {
                     config.tapAction = GestureConfig.DEFAULT_TAP_ACTION;
-                    config.tapTileSpec = "";
-                    config.tapTileLabel = "";
+                    config.tapTileSpec = ""; config.tapTileLabel = "";
                     config.doubleTapAction = GestureConfig.DEFAULT_DOUBLE_TAP_ACTION;
-                    config.doubleTapTileSpec = "";
-                    config.doubleTapTileLabel = "";
+                    config.doubleTapTileSpec = ""; config.doubleTapTileLabel = "";
                     config.longAction = GestureConfig.DEFAULT_LONG_ACTION;
-                    config.longTileSpec = "";
-                    config.longTileLabel = "";
+                    config.longTileSpec = ""; config.longTileLabel = "";
                     config.lowBattThreshold = GestureConfig.DEFAULT_LOW_BATT_THRESHOLD;
-                    config.hapticEnabled = true;
-                    config.toastEnabled = true;
+                    config.hapticEnabled = true; config.toastEnabled = true;
                     config.style = GestureConfig.STYLE_CAPSULE;
                     config.ringShapeMode = GestureConfig.RING_SHAPE_OPEN;
-                    config.offsetXdp = 0;
-                    config.offsetYdp = 0;
-                    config.scalePercent = 100;
-                    config.contentScalePercent = 100;
+                    config.offsetXdp = 0; config.offsetYdp = 0;
+                    config.scalePercent = 100; config.contentScalePercent = 100;
                     config.fontWeight = GestureConfig.DEFAULT_FONT_WEIGHT;
-                    config.showOnLockscreen = false;
-                    config.showOnQsHeader = false;
+                    config.showOnLockscreen = false; config.showOnQsHeader = false;
                     config.colorMode = GestureConfig.COLOR_MODE_MONET;
                     config.customChargeColor = GestureConfig.DEFAULT_CUSTOM_CHARGE_COLOR;
                     config.customFastChargeColor = GestureConfig.DEFAULT_CUSTOM_FAST_CHARGE_COLOR;
                     config.customLowBattColor = GestureConfig.DEFAULT_CUSTOM_LOW_BATT_COLOR;
                     config.customPowerSaveColor = GestureConfig.DEFAULT_CUSTOM_POWER_SAVE_COLOR;
                     config.customVpnColor = GestureConfig.DEFAULT_CUSTOM_VPN_COLOR;
-                    config.innerGapDp = 0;
-                    config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
+                    config.innerGapDp = 0; config.cellDisplayMode = GestureConfig.CELL_DISPLAY_ICON;
                     config.capsuleFillEnabled = false;
                     config.capsuleFillColor = GestureConfig.DEFAULT_CAPSULE_FILL_COLOR;
                     config.capsuleFillAlpha = GestureConfig.DEFAULT_CAPSULE_FILL_ALPHA;
@@ -1613,180 +1325,120 @@ public class SettingsActivity extends Activity {
                     config.capsuleMaxItems = GestureConfig.DEFAULT_CAPSULE_MAX_ITEMS;
                     config.capsuleItems = GestureConfig.DEFAULT_CAPSULE_ITEMS;
                     config.ringCenterItem = GestureConfig.DEFAULT_RING_CENTER_ITEM;
-                    config.antiBurnIn = true;
-                    config.chargingWavyProgress = false;
-                    config.capsuleSeparatorDot = true;
-                    config.shadeGlideAnim = true;
-                    config.dualCellBattery = false;
-                    config.singleDataSim = false;
-                    config.showWifiIcon = true;
-                    config.showSignalDots = true;
-                    config.noSimBottomBattery = false;
-                    config.christmasSnowBadge = false;
+                    config.antiBurnIn = true; config.chargingWavyProgress = false;
+                    config.capsuleSeparatorDot = true; config.shadeGlideAnim = true;
+                    config.dualCellBattery = false; config.singleDataSim = false;
+                    config.showWifiIcon = true; config.showSignalDots = true;
+                    config.noSimBottomBattery = false; config.christmasSnowBadge = false;
                     setLauncherIconHidden(false, false);
                     saveAndBroadcast();
                     Toast.makeText(this, "已恢复默认设置", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+                }));
     }
 
     private void showColorModePicker() {
-        String[] labels = new String[]{
-                "跟随系统莫奈取色（纯莫奈跨色相）",
-                "Pixel 原生融合（原生语义 + 莫奈快充）",
-                "自定义颜色",
-                "关闭强调色（纯单色）"
-        };
+        String[] labels = new String[]{"跟随系统莫奈取色", "Pixel 原生融合", "自定义颜色", "关闭强调色"};
+        String[] subs = new String[]{"纯莫奈跨色相分色", "原生语义色 + 莫奈快充与 VPN", "自由指定各状态颜色", "保持纯单色外框与图标"};
         int cur = GestureConfig.COLOR_MODE_PIXEL_MONET.equals(config.colorMode) ? 1
                 : (GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode) ? 2
                 : (GestureConfig.COLOR_MODE_OFF.equals(config.colorMode) ? 3 : 0));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("强调色模式")
-                .setSingleChoiceItems(labels, cur, (d, w) -> {
-                    if (w == 1) config.colorMode = GestureConfig.COLOR_MODE_PIXEL_MONET;
-                    else if (w == 2) config.colorMode = GestureConfig.COLOR_MODE_CUSTOM;
-                    else if (w == 3) config.colorMode = GestureConfig.COLOR_MODE_OFF;
-                    else config.colorMode = GestureConfig.COLOR_MODE_MONET;
-                    saveAndBroadcast();
-                    d.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+        M3EViews.M3EBottomSheet.showSingleChoice(this, theme, "强调色模式", labels, subs, cur, w -> {
+            config.colorMode = w == 1 ? GestureConfig.COLOR_MODE_PIXEL_MONET
+                    : (w == 2 ? GestureConfig.COLOR_MODE_CUSTOM
+                    : (w == 3 ? GestureConfig.COLOR_MODE_OFF : GestureConfig.COLOR_MODE_MONET));
+            saveAndBroadcast();
+        });
+    }
+
+    private void showPaletteSheet(String title, int[] palette, int currentColor, String hint, boolean allowAlpha, IntConsumer onPicked) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        final int[] selectedCol = new int[]{currentColor};
+        final View[] dots = new View[palette.length];
+        final EditText hexInput = new EditText(this);
+        M3EViews.M3ETheme.styleFilledInput(hexInput, theme, getResources().getDisplayMetrics().density);
+        hexInput.setHint(hint);
+        hexInput.setSingleLine(true);
+        hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
+
+        final Runnable refreshDots = () -> {
+            for (int i = 0; i < palette.length; i++) {
+                boolean isMatch = (palette[i] & 0x00FFFFFF) == (selectedCol[0] & 0x00FFFFFF);
+                GradientDrawable gd = new GradientDrawable();
+                gd.setShape(GradientDrawable.OVAL);
+                gd.setColor(palette[i]);
+                if (isMatch) {
+                    gd.setStroke(dp(3), theme.primary);
+                } else if ((palette[i] & 0x00FFFFFF) == 0xFFFFFF || Color.luminance(palette[i]) > 0.85f) {
+                    gd.setStroke(Math.max(1, dp(1)), M3EViews.M3ETheme.withAlpha(theme.onSurface, 0.16f));
+                }
+                dots[i].setBackground(gd);
+            }
+        };
+
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = createRow();
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams rLp = matchWrap();
+            rLp.bottomMargin = dp(12);
+            for (int j = 0; j < 5; j++) {
+                final int idx = rowIdx * 5 + j;
+                final int col = palette[idx];
+                View dot = new View(this);
+                dots[idx] = dot;
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+                dLp.leftMargin = dp(6);
+                dLp.rightMargin = dp(6);
+                dot.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    selectedCol[0] = col;
+                    hexInput.setText(String.format("#%06X", (0xFFFFFF & col)));
+                    refreshDots.run();
+                });
+                M3EViews.attachSpringPress(dot, 0.86f);
+                row.addView(dot, dLp);
+            }
+            wrap.addView(row, rLp);
+        }
+        refreshDots.run();
+
+        LinearLayout.LayoutParams hexLp = matchWrap();
+        hexLp.topMargin = dp(4);
+        wrap.addView(hexInput, hexLp);
+
+        final M3EViews.M3EBottomSheet[] ref = new M3EViews.M3EBottomSheet[1];
+        ref[0] = M3EViews.M3EBottomSheet.showCustom(this, theme, title, "选择预设色点或输入 HEX 色值", wrap, false,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.primary("确定", false, () -> {
+                    try {
+                        String raw = hexInput.getText().toString().trim();
+                        if (!raw.startsWith("#")) raw = "#" + raw;
+                        if (raw.length() != 7 && raw.length() != 9) throw new IllegalArgumentException("hex");
+                        int parsed = Color.parseColor(raw);
+                        if (allowAlpha) {
+                            if (raw.length() == 9) {
+                                config.capsuleFillAlpha = GestureConfig.clampFillAlpha(Math.round(Color.alpha(parsed) * 100f / 255f));
+                            } else if ((selectedCol[0] & 0x00FFFFFF) == (parsed & 0x00FFFFFF)) {
+                                parsed = selectedCol[0];
+                            }
+                            onPicked.accept(parsed);
+                        } else {
+                            onPicked.accept(parsed | 0xFF000000);
+                        }
+                        if (ref[0] != null) ref[0].dismiss();
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "颜色格式无效", Toast.LENGTH_SHORT).show();
+                    }
+                }));
     }
 
     private void showColorPicker(String title, int currentColor, IntConsumer onPicked) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(20), dp(14), dp(20), dp(6));
-
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
-            LinearLayout.LayoutParams rLp = matchWrap();
-            rLp.bottomMargin = dp(10);
-            for (int j = 0; j < 5; j++) {
-                final int col = PRESET_COLORS[rowIdx * 5 + j];
-                View dot = new View(this);
-                setSwatchColor(dot, col);
-                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-                dLp.leftMargin = dp(6);
-                dLp.rightMargin = dp(6);
-                row.addView(dot, dLp);
-                dot.setTag(col);
-                M3EViews.attachSpringPress(dot, 0.88f);
-            }
-            wrap.addView(row, rLp);
-        }
-
-        EditText hexInput = new EditText(this);
-        M3EViews.M3ETheme.styleFilledInput(hexInput, theme, getResources().getDisplayMetrics().density);
-        hexInput.setHint("#RRGGBB，例如 #4285F4");
-        hexInput.setSingleLine(true);
-        hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
-        LinearLayout.LayoutParams hexLp = matchWrap();
-        hexLp.topMargin = dp(4);
-        wrap.addView(hexInput, hexLp);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(wrap)
-                .setPositiveButton("确定", (d, w) -> {
-                    try {
-                        String raw = hexInput.getText().toString().trim();
-                        if (!raw.startsWith("#")) raw = "#" + raw;
-                        if (raw.length() != 7 && raw.length() != 9) throw new IllegalArgumentException("hex length");
-                        onPicked.accept(Color.parseColor(raw) | 0xFF000000);
-                    } catch (Throwable t) {
-                        Toast.makeText(this, "颜色格式无效，请输入 #RRGGBB", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .create();
-
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            LinearLayout row = (LinearLayout) wrap.getChildAt(rowIdx);
-            for (int j = 0; j < row.getChildCount(); j++) {
-                View dot = row.getChildAt(j);
-                final int col = (Integer) dot.getTag();
-                dot.setOnClickListener(v -> {
-                    onPicked.accept(col);
-                    dialog.dismiss();
-                });
-            }
-        }
-        showStyledDialog(dialog);
+        showPaletteSheet(title, PRESET_COLORS, currentColor, "#RRGGBB，例如 #4285F4", false, onPicked);
     }
 
     private void showFillColorPicker(String title, int currentColor, IntConsumer onPicked) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(20), dp(14), dp(20), dp(6));
-
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
-            LinearLayout.LayoutParams rLp = matchWrap();
-            rLp.bottomMargin = dp(10);
-            for (int j = 0; j < 5; j++) {
-                final int col = PRESET_FILL_COLORS[rowIdx * 5 + j];
-                View dot = new View(this);
-                setSwatchColor(dot, col);
-                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-                dLp.leftMargin = dp(6);
-                dLp.rightMargin = dp(6);
-                row.addView(dot, dLp);
-                dot.setTag(col);
-                M3EViews.attachSpringPress(dot, 0.88f);
-            }
-            wrap.addView(row, rLp);
-        }
-
-        EditText hexInput = new EditText(this);
-        M3EViews.M3ETheme.styleFilledInput(hexInput, theme, getResources().getDisplayMetrics().density);
-        hexInput.setHint("#RRGGBB 或 #AARRGGBB");
-        hexInput.setSingleLine(true);
-        hexInput.setText(String.format("#%06X", (0xFFFFFF & currentColor)));
-        LinearLayout.LayoutParams hexLp = matchWrap();
-        hexLp.topMargin = dp(4);
-        wrap.addView(hexInput, hexLp);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(wrap)
-                .setPositiveButton("确定", (d, w) -> {
-                    try {
-                        String raw = hexInput.getText().toString().trim();
-                        if (!raw.startsWith("#")) raw = "#" + raw;
-                        if (raw.length() != 7 && raw.length() != 9) throw new IllegalArgumentException("hex length");
-                        int parsed = Color.parseColor(raw);
-                        if (raw.length() == 9) {
-                            config.capsuleFillAlpha = GestureConfig.clampFillAlpha(Math.round(Color.alpha(parsed) * 100f / 255f));
-                        }
-                        onPicked.accept(parsed);
-                    } catch (Throwable t) {
-                        Toast.makeText(this, "格式无效，请输入 #RRGGBB 或 #AARRGGBB", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .create();
-
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            LinearLayout row = (LinearLayout) wrap.getChildAt(rowIdx);
-            for (int j = 0; j < row.getChildCount(); j++) {
-                View dot = row.getChildAt(j);
-                final int col = (Integer) dot.getTag();
-                dot.setOnClickListener(v -> {
-                    onPicked.accept(col);
-                    dialog.dismiss();
-                });
-            }
-        }
-        showStyledDialog(dialog);
+        showPaletteSheet(title, PRESET_FILL_COLORS, currentColor, "#RRGGBB 或 #AARRGGBB", true, onPicked);
     }
 
     private void showManualThresholdDialog() {
@@ -1797,24 +1449,14 @@ public class SettingsActivity extends Activity {
         input.setText(String.valueOf(config.lowBattThreshold));
         input.setSingleLine(true);
 
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(20), dp(12), dp(20), dp(4));
-        wrap.addView(input, matchWrap());
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("低电量红条阈值 (%)")
-                .setView(wrap)
-                .setPositiveButton("确定", (d, w) -> {
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "低电量红条阈值 (%)", "输入 0 ~ 50 之间的整数", input, false,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.primary("确定", true, () -> {
                     try {
-                        int val = Integer.parseInt(input.getText().toString().trim());
-                        config.lowBattThreshold = GestureConfig.clampThreshold(val);
+                        config.lowBattThreshold = GestureConfig.clampThreshold(Integer.parseInt(input.getText().toString().trim()));
                         saveAndBroadcast();
                     } catch (Throwable ignored) {}
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+                }));
     }
 
     private void showActionPicker(int gestureType) {
@@ -1823,207 +1465,194 @@ public class SettingsActivity extends Activity {
         int checked = GestureConfig.getActionIndex(current);
         String title = gestureType == GESTURE_TAP ? "单击胶囊动作"
                 : (gestureType == GESTURE_DOUBLE_TAP ? "双击胶囊动作" : "长按胶囊动作");
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setSingleChoiceItems(GestureConfig.ACTION_LABELS, checked, (d, which) -> {
-                    String selected = GestureConfig.ACTION_VALUES[which];
-                    if (gestureType == GESTURE_TAP) config.tapAction = selected;
-                    else if (gestureType == GESTURE_DOUBLE_TAP) config.doubleTapAction = selected;
-                    else config.longAction = selected;
-                    saveAndBroadcast();
-                    d.dismiss();
-                    if (GestureConfig.ACTION_QS_TILE.equals(selected)) {
-                        requestLiveTiles();
-                        String curSpec = gestureType == GESTURE_TAP ? config.tapTileSpec
-                                : (gestureType == GESTURE_DOUBLE_TAP ? config.doubleTapTileSpec : config.longTileSpec);
-                        if (TextUtils.isEmpty(curSpec)) {
-                            showLiveTilePicker(gestureType);
-                        }
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+        M3EViews.M3EBottomSheet.showSingleChoice(this, theme, title, GestureConfig.ACTION_LABELS, null, checked, which -> {
+            String selected = GestureConfig.ACTION_VALUES[which];
+            if (gestureType == GESTURE_TAP) config.tapAction = selected;
+            else if (gestureType == GESTURE_DOUBLE_TAP) config.doubleTapAction = selected;
+            else config.longAction = selected;
+            saveAndBroadcast();
+            if (GestureConfig.ACTION_QS_TILE.equals(selected)) {
+                requestLiveTiles();
+                String curSpec = gestureType == GESTURE_TAP ? config.tapTileSpec
+                        : (gestureType == GESTURE_DOUBLE_TAP ? config.doubleTapTileSpec : config.longTileSpec);
+                if (TextUtils.isEmpty(curSpec)) showLiveTilePicker(gestureType);
+            }
+        });
     }
 
     private void showLiveTilePicker(int gestureType) {
         if (liveTileSpecs.isEmpty()) {
             requestLiveTiles();
-            AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle("暂未拉取到快捷磁贴")
-                    .setMessage("请确认模块已在 LSPosed 勾选「系统界面」并下拉一次控制中心，或先手动填写 Spec。")
-                    .setPositiveButton("手动输入", (d, w) -> showManualTileDialog(gestureType))
-                    .setNeutralButton("重试拉取", (d, w) -> requestLiveTiles())
-                    .setNegativeButton("取消", null)
-                    .create();
-            showStyledDialog(dialog);
+            TextView msg = createBodyText("请确认模块已在 LSPosed 勾选「系统界面」并下拉一次控制中心，或先手动填写 Spec。");
+            M3EViews.M3EBottomSheet.showCustom(this, theme, "暂未拉取到快捷磁贴", null, msg, false,
+                    M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                    M3EViews.M3EBottomSheet.Action.tonal("重试拉取", true, this::requestLiveTiles),
+                    M3EViews.M3EBottomSheet.Action.primary("手动输入", true, () -> showManualTileDialog(gestureType)));
             return;
         }
 
-        String[] items = new String[liveTileSpecs.size() + 1];
-        for (int i = 0; i < liveTileSpecs.size(); i++) {
-            items[i] = liveTileLabels.get(i) + "\n(" + liveTileSpecs.get(i) + ")";
-        }
-        items[liveTileSpecs.size()] = "手动输入磁贴 Spec…";
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        String curSpec = gestureType == GESTURE_TAP ? config.tapTileSpec
+                : (gestureType == GESTURE_DOUBLE_TAP ? config.doubleTapTileSpec : config.longTileSpec);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("选择快捷磁贴（" + liveTileSpecs.size() + "）")
-                .setItems(items, (d, which) -> {
-                    if (which == liveTileSpecs.size()) {
-                        showManualTileDialog(gestureType);
-                        return;
-                    }
-                    String spec = liveTileSpecs.get(which);
-                    String label = liveTileLabels.get(which);
-                    if (gestureType == GESTURE_TAP) {
-                        config.tapTileSpec = spec;
-                        config.tapTileLabel = label;
-                    } else if (gestureType == GESTURE_DOUBLE_TAP) {
-                        config.doubleTapTileSpec = spec;
-                        config.doubleTapTileLabel = label;
-                    } else {
-                        config.longTileSpec = spec;
-                        config.longTileLabel = label;
-                    }
-                    saveAndBroadcast();
-                    Toast.makeText(this, "已绑定：" + label, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+        final M3EViews.M3EBottomSheet[] ref = new M3EViews.M3EBottomSheet[1];
+        for (int i = 0; i < liveTileSpecs.size(); i++) {
+            final int idx = i;
+            String spec = liveTileSpecs.get(i);
+            String label = liveTileLabels.get(i);
+            LinearLayout row = M3EViews.M3EBottomSheet.buildOptionCard(
+                    this, theme, label, spec, spec.equals(curSpec), false, null);
+            row.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (gestureType == GESTURE_TAP) { config.tapTileSpec = spec; config.tapTileLabel = label; }
+                else if (gestureType == GESTURE_DOUBLE_TAP) { config.doubleTapTileSpec = spec; config.doubleTapTileLabel = label; }
+                else { config.longTileSpec = spec; config.longTileLabel = label; }
+                saveAndBroadcast();
+                Toast.makeText(this, "已绑定：" + label, Toast.LENGTH_SHORT).show();
+                if (ref[0] != null) ref[0].dismiss();
+            });
+            LinearLayout.LayoutParams lp = matchWrap();
+            if (i > 0) lp.topMargin = dp(8);
+            list.addView(row, lp);
+        }
+
+        ref[0] = M3EViews.M3EBottomSheet.showCustom(
+                this, theme, "选择快捷磁贴", "共获取 " + liveTileSpecs.size() + " 个可用磁贴", list, true,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.tonal("手动填 Spec", true, () -> showManualTileDialog(gestureType)));
     }
 
     private void showManualTileDialog(int gestureType) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
         EditText input = new EditText(this);
         M3EViews.M3ETheme.styleFilledInput(input, theme, getResources().getDisplayMetrics().density);
         input.setHint("如 wifi、flashlight 或 custom(包名/.服务名)");
         input.setText(gestureType == GESTURE_TAP ? config.tapTileSpec
                 : (gestureType == GESTURE_DOUBLE_TAP ? config.doubleTapTileSpec : config.longTileSpec));
         input.setSingleLine(true);
-
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(20), dp(12), dp(20), dp(4));
         wrap.addView(input, matchWrap());
 
-        TextView tip = new TextView(this);
-        tip.setText("支持系统磁贴 spec、第三方 custom(包名/.TileService)、类名或显示名称。");
-        tip.setTextColor(theme.onSurfaceVariant);
+        TextView tip = createBodyText("支持系统磁贴 spec、第三方 custom(包名/.TileService)、类名或显示名称。");
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        M3EViews.M3ETheme.applyExpressiveTypeface(tip, 400, false, false);
         LinearLayout.LayoutParams tLp = matchWrap();
         tLp.topMargin = dp(8);
         wrap.addView(tip, tLp);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("手动填写磁贴标识")
-                .setView(wrap)
-                .setPositiveButton("保存", (d, w) -> {
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "手动填写磁贴标识", null, wrap, false,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.primary("保存", true, () -> {
                     String spec = input.getText().toString().trim();
-                    if (gestureType == GESTURE_TAP) {
-                        config.tapTileSpec = spec;
-                        config.tapTileLabel = spec;
-                    } else if (gestureType == GESTURE_DOUBLE_TAP) {
-                        config.doubleTapTileSpec = spec;
-                        config.doubleTapTileLabel = spec;
-                    } else {
-                        config.longTileSpec = spec;
-                        config.longTileLabel = spec;
-                    }
+                    if (gestureType == GESTURE_TAP) { config.tapTileSpec = spec; config.tapTileLabel = spec; }
+                    else if (gestureType == GESTURE_DOUBLE_TAP) { config.doubleTapTileSpec = spec; config.doubleTapTileLabel = spec; }
+                    else { config.longTileSpec = spec; config.longTileLabel = spec; }
                     saveAndBroadcast();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+                }));
     }
 
     private void showCapsuleOrderDialog() {
         final List<String> order = new ArrayList<>(GestureConfig.parseCapsuleItems(config.capsuleItems, config.capsuleMaxItems));
-        final LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(12), dp(20), dp(6));
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
 
         final Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
-            container.removeAllViews();
+            list.removeAllViews();
             for (int i = 0; i < order.size(); i++) {
                 final int idx = i;
                 String id = order.get(i);
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(4), 0, dp(4));
 
-                TextView tv = new TextView(this);
-                tv.setText((idx + 1) + ".  " + GestureConfig.getSlotLabel(id));
-                tv.setTextColor(theme.onSurface);
+                LinearLayout card = createRow();
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(theme.surfaceContainer, dp(16)));
+                card.setPadding(dp(14), dp(10), dp(10), dp(10));
+
+                TextView badge = new TextView(this);
+                badge.setText(String.valueOf(idx + 1));
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                badge.setTextColor(theme.onSecondaryContainer);
+                badge.setGravity(Gravity.CENTER);
+                badge.setBackground(ovalBg(theme.secondaryContainer));
+                M3EViews.M3ETheme.applyExpressiveTypeface(badge, 600, true, true);
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                bLp.rightMargin = dp(10);
+                card.addView(badge, bLp);
+
+                TextView tv = createRowTitle(GestureConfig.getSlotLabel(id));
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-                M3EViews.M3ETheme.applyExpressiveTypeface(tv, 400, false, true);
-                row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                Button up = createTonalButton("↑");
-                up.setPadding(0, 0, 0, 0);
+                // 紧凑 secondaryContainer Tonal 圆形矢量上/下移按钮
+                FrameLayout up = createIconButton(M3EViews.VectorIconView.ICON_ARROW_UP,
+                        theme.onSecondaryContainer, theme.secondaryContainer, 16, "上移");
                 up.setEnabled(idx > 0);
-                up.setAlpha(idx > 0 ? 1f : 0.35f);
+                up.setAlpha(idx > 0 ? 1f : 0.30f);
                 up.setOnClickListener(v -> {
                     if (idx > 0) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         Collections.swap(order, idx, idx - 1);
                         rebuild[0].run();
                     }
                 });
-                LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(dp(42), dp(36));
+                LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(dp(36), dp(36));
                 uLp.rightMargin = dp(6);
-                row.addView(up, uLp);
+                card.addView(up, uLp);
 
-                Button dn = createTonalButton("↓");
-                dn.setPadding(0, 0, 0, 0);
+                FrameLayout dn = createIconButton(M3EViews.VectorIconView.ICON_ARROW_DOWN,
+                        theme.onSecondaryContainer, theme.secondaryContainer, 16, "下移");
                 dn.setEnabled(idx < order.size() - 1);
-                dn.setAlpha(idx < order.size() - 1 ? 1f : 0.35f);
+                dn.setAlpha(idx < order.size() - 1 ? 1f : 0.30f);
                 dn.setOnClickListener(v -> {
                     if (idx < order.size() - 1) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         Collections.swap(order, idx, idx + 1);
                         rebuild[0].run();
                     }
                 });
-                row.addView(dn, new LinearLayout.LayoutParams(dp(42), dp(36)));
+                card.addView(dn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-                container.addView(row, matchWrap());
+                LinearLayout.LayoutParams cLp = matchWrap();
+                if (i > 0) cLp.topMargin = dp(8);
+                list.addView(card, cLp);
             }
         };
         rebuild[0].run();
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(container);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("调整胶囊内显示顺序")
-                .setView(sv)
-                .setPositiveButton("保存", (d, w) -> {
+        M3EViews.M3EBottomSheet.showCustom(this, theme, "调整显示顺序", "点击上下箭头调整从左到右排列", list, true,
+                M3EViews.M3EBottomSheet.Action.text("取消", true, null),
+                M3EViews.M3EBottomSheet.Action.primary("保存", true, () -> {
                     config.capsuleItems = GestureConfig.joinCapsuleItems(order);
                     saveAndBroadcast();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+                }));
     }
 
     private void showCapsuleItemsPicker() {
         final int maxLimit = GestureConfig.clampMaxItems(config.capsuleMaxItems);
         final List<String> current = GestureConfig.parseCapsuleItems(config.capsuleItems, maxLimit);
-        final boolean[] checked = new boolean[GestureConfig.SLOT_VALUES.length];
+        final boolean[] initial = new boolean[GestureConfig.SLOT_VALUES.length];
         for (int i = 0; i < GestureConfig.SLOT_VALUES.length; i++) {
-            checked[i] = current.contains(GestureConfig.SLOT_VALUES[i]);
+            initial[i] = current.contains(GestureConfig.SLOT_VALUES[i]);
         }
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("选择显示内容（2 ~ " + maxLimit + " 项）")
-                .setMultiChoiceItems(GestureConfig.SLOT_LABELS, checked, (d, which, isChecked) -> checked[which] = isChecked)
-                .setPositiveButton("保存", (d, which) -> {
+
+        final M3EViews.M3EBottomSheet[] ref = new M3EViews.M3EBottomSheet[1];
+        ref[0] = M3EViews.M3EBottomSheet.showMultiChoice(
+                this,
+                theme,
+                "胶囊显示内容",
+                arr -> {
+                    int cnt = 0;
+                    for (boolean b : arr) if (b) cnt++;
+                    return "已选 " + cnt + " / " + maxLimit + " 项（最少 " + GestureConfig.MIN_CAPSULE_ITEMS + " 项）";
+                },
+                GestureConfig.SLOT_LABELS,
+                initial,
+                checked -> {
                     List<String> selected = new ArrayList<>();
                     for (String prev : current) {
                         int idx = GestureConfig.getSlotIndex(prev);
-                        if (idx >= 0 && checked[idx] && !selected.contains(prev)) {
-                            selected.add(prev);
-                        }
+                        if (idx >= 0 && checked[idx] && !selected.contains(prev)) selected.add(prev);
                     }
                     for (int i = 0; i < GestureConfig.SLOT_VALUES.length; i++) {
                         String id = GestureConfig.SLOT_VALUES[i];
@@ -2039,10 +1668,8 @@ public class SettingsActivity extends Activity {
                     }
                     config.capsuleItems = GestureConfig.joinCapsuleItems(selected);
                     saveAndBroadcast();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+                    if (ref[0] != null) ref[0].dismiss();
+                });
     }
 
     private void showRingCenterItemPicker() {
@@ -2059,16 +1686,10 @@ public class SettingsActivity extends Activity {
         values[n] = GestureConfig.SLOT_NONE;
         if (GestureConfig.SLOT_NONE.equals(config.ringCenterItem)) checked = n;
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("圆环中心内容")
-                .setSingleChoiceItems(labels, checked, (d, which) -> {
-                    config.ringCenterItem = values[which];
-                    saveAndBroadcast();
-                    d.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .create();
-        showStyledDialog(dialog);
+        M3EViews.M3EBottomSheet.showSingleChoice(this, theme, "圆环中心内容", labels, null, checked, which -> {
+            config.ringCenterItem = values[which];
+            saveAndBroadcast();
+        });
     }
 
     // ==================== 桌面图标切换 ====================
@@ -2091,13 +1712,9 @@ public class SettingsActivity extends Activity {
                     : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
             getPackageManager().setComponentEnabledSetting(alias, newState, PackageManager.DONT_KILL_APP);
             prefs.edit().putBoolean(GestureConfig.KEY_HIDE_LAUNCHER_ICON, hide).apply();
-            if (showToast) {
-                Toast.makeText(this, hide ? "已隐藏桌面图标" : "已恢复桌面图标", Toast.LENGTH_SHORT).show();
-            }
+            if (showToast) Toast.makeText(this, hide ? "已隐藏桌面图标" : "已恢复桌面图标", Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
-            if (showToast) {
-                Toast.makeText(this, "切换桌面图标失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
-            }
+            if (showToast) Toast.makeText(this, "切换桌面图标失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2145,8 +1762,7 @@ public class SettingsActivity extends Activity {
         boolean customCol = GestureConfig.COLOR_MODE_CUSTOM.equals(config.colorMode);
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
         colorModeValue.setText(pixelMonet ? "Pixel 原生融合"
-                : (customCol ? "自定义颜色"
-                : (offCol ? "已关闭强调色（纯单色）" : "跟随系统莫奈取色")));
+                : (customCol ? "自定义颜色" : (offCol ? "关闭强调色（纯单色）" : "跟随系统莫奈取色")));
         customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
         setSwatchColor(chargeSwatch, config.customChargeColor);
         setSwatchColor(fastChargeSwatch, config.customFastChargeColor);
@@ -2158,13 +1774,11 @@ public class SettingsActivity extends Activity {
         capsuleFillColorBox.setVisibility(config.capsuleFillEnabled ? View.VISIBLE : View.GONE);
         fillAlphaSeekBar.setProgress(config.capsuleFillAlpha);
         fillAlphaValue.setText(config.capsuleFillAlpha + "%");
-        int previewFill = Color.argb(
+        setSwatchColor(capsuleFillSwatch, Color.argb(
                 Math.max(40, Math.round(255f * (config.capsuleFillAlpha / 100f))),
                 Color.red(config.capsuleFillColor),
                 Color.green(config.capsuleFillColor),
-                Color.blue(config.capsuleFillColor)
-        );
-        setSwatchColor(capsuleFillSwatch, previewFill);
+                Color.blue(config.capsuleFillColor)));
 
         lowBattSeekBar.setProgress(config.lowBattThreshold);
         lowBattValue.setText(formatThreshold(config.lowBattThreshold));
@@ -2206,7 +1820,6 @@ public class SettingsActivity extends Activity {
 
         hapticSwitch.setChecked(config.hapticEnabled);
         toastSwitch.setChecked(config.toastEnabled);
-
         dualCellSwitch.setChecked(config.dualCellBattery);
         hideLauncherIconSwitch.setChecked(isLauncherIconHidden());
         christmasSnowBadgeSwitch.setChecked(config.christmasSnowBadge);
@@ -2223,23 +1836,14 @@ public class SettingsActivity extends Activity {
         } else {
             statusCompactRow.setVisibility(View.GONE);
             statusAlertBanner.setVisibility(View.VISIBLE);
-            if (tilesLoaded) {
-                statusAlertText.setText("已连接但磁贴为空，请下拉控制中心后刷新");
-            } else {
-                statusAlertText.setText("等待 SystemUI 响应，请检查模块激活状态");
-            }
+            statusAlertText.setText(tilesLoaded
+                    ? "已连接但磁贴为空，请下拉控制中心后刷新"
+                    : "等待 SystemUI 响应，请检查模块激活状态");
         }
     }
 
-    // ==================== 格式化与布局工具 ====================
-
-    private String formatDpOffset(int v) {
-        return (v > 0 ? "+" : "") + v + " dp";
-    }
-
-    private String formatThreshold(int v) {
-        return v <= 0 ? "已关闭" : (v + "%");
-    }
+    private String formatDpOffset(int v) { return (v > 0 ? "+" : "") + v + " dp"; }
+    private String formatThreshold(int v) { return v <= 0 ? "已关闭" : (v + "%"); }
 
     private String formatFontWeight(int w) {
         int cw = GestureConfig.clampFontWeight(w);
