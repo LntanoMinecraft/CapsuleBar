@@ -3,20 +3,38 @@ package com.circular.evox;
 import android.animation.ArgbEvaluator;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 纯 Android Framework 实现的 Material 3 Expressive 组件与弹簧物理动效库（零第三方依赖）。
@@ -609,6 +627,538 @@ public final class M3EViews {
         private float dpf(float dp) {
             return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp,
                     getResources().getDisplayMetrics());
+        }
+    }
+
+    /**
+     * 统一 Material 3 Expressive 动态主题色阶、Edge-to-Edge 与 Google Sans Flex 排版工具。
+     */
+    public static final class M3ETheme {
+        public final boolean isDark;
+        public final int surface;
+        public final int surfaceContainer;
+        public final int surfaceContainerHigh;
+        public final int primary;
+        public final int onPrimary;
+        public final int secondaryContainer;
+        public final int onSecondaryContainer;
+        public final int warnContainer;
+        public final int onWarnContainer;
+        public final int onSurface;
+        public final int onSurfaceVariant;
+        public final int outline;
+        public final int divider;
+
+        private static volatile Typeface cachedGoogleSansFlex = null;
+        private static volatile boolean googleSansProbed = false;
+
+        private M3ETheme(Context ctx) {
+            int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            this.isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
+            if (isDark) {
+                surface = lookupColor(ctx, "system_neutral1_900", Color.parseColor("#111318"));
+                surfaceContainer = lookupColor(ctx, "system_neutral1_800", Color.parseColor("#1C1F26"));
+                surfaceContainerHigh = lookupColor(ctx, "system_neutral1_700", Color.parseColor("#262A33"));
+                primary = lookupColor(ctx, "system_accent1_200", Color.parseColor("#A8C7FA"));
+                onPrimary = lookupColor(ctx, "system_accent1_800", Color.parseColor("#062E6F"));
+                secondaryContainer = lookupColor(ctx, "system_accent2_700",
+                        lookupColor(ctx, "system_accent1_700", Color.parseColor("#2B3B52")));
+                onSecondaryContainer = lookupColor(ctx, "system_accent2_100",
+                        lookupColor(ctx, "system_accent1_100", Color.parseColor("#D3E3FD")));
+                warnContainer = Color.parseColor("#4A2522");
+                onWarnContainer = Color.parseColor("#FFDAD6");
+                onSurface = Color.parseColor("#F1F3F4");
+                onSurfaceVariant = Color.parseColor("#9AA0A6");
+                outline = Color.parseColor("#8E9199");
+                divider = Color.parseColor("#282C34");
+            } else {
+                surface = lookupColor(ctx, "system_neutral1_10",
+                        lookupColor(ctx, "system_neutral1_50", Color.parseColor("#F7F6FC")));
+                surfaceContainer = Color.WHITE;
+                surfaceContainerHigh = lookupColor(ctx, "system_neutral1_100", Color.parseColor("#ECEAF4"));
+                primary = lookupColor(ctx, "system_accent1_600", Color.parseColor("#4C568C"));
+                onPrimary = Color.WHITE;
+                secondaryContainer = lookupColor(ctx, "system_accent2_100",
+                        lookupColor(ctx, "system_accent1_100", Color.parseColor("#DFE2F7")));
+                onSecondaryContainer = lookupColor(ctx, "system_accent2_900",
+                        lookupColor(ctx, "system_accent1_900", Color.parseColor("#182147")));
+                warnContainer = Color.parseColor("#FFEDEA");
+                onWarnContainer = Color.parseColor("#7A1F18");
+                onSurface = Color.parseColor("#1A1C1E");
+                onSurfaceVariant = Color.parseColor("#5F6368");
+                outline = Color.parseColor("#757780");
+                divider = Color.parseColor("#ECEAF3");
+            }
+        }
+
+        public static M3ETheme resolve(Context ctx) {
+            return new M3ETheme(ctx);
+        }
+
+        private static int lookupColor(Context ctx, String name, int fallback) {
+            try {
+                Resources res = ctx.getResources();
+                int id = res.getIdentifier(name, "color", "android");
+                if (id != 0) return res.getColor(id, ctx.getTheme());
+            } catch (Throwable ignored) {}
+            return fallback;
+        }
+
+        /** 开启全屏沉浸式 Edge-to-Edge 并按深浅色同步透明系统栏图标明暗。 */
+        public static void applyEdgeToEdge(Activity activity, boolean dark) {
+            try {
+                Window w = activity.getWindow();
+                w.setDecorFitsSystemWindows(false);
+                w.setStatusBarColor(Color.TRANSPARENT);
+                w.setNavigationBarColor(Color.TRANSPARENT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    w.setNavigationBarContrastEnforced(false);
+                    w.setStatusBarContrastEnforced(false);
+                }
+                WindowInsetsController ctrl = w.getInsetsController();
+                if (ctrl != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    ctrl.setSystemBarsAppearance(dark ? 0 : mask, mask);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        private static Typeface resolveBaseTypeface() {
+            if (!googleSansProbed) {
+                googleSansProbed = true;
+                try {
+                    Typeface gsf = Typeface.create("google-sans-flex", Typeface.NORMAL);
+                    if (gsf != null && !gsf.equals(Typeface.DEFAULT)) {
+                        cachedGoogleSansFlex = gsf;
+                    }
+                } catch (Throwable ignored) {
+                    cachedGoogleSansFlex = null;
+                }
+            }
+            return cachedGoogleSansFlex != null ? cachedGoogleSansFlex : Typeface.DEFAULT;
+        }
+
+        /**
+         * 应用 Google Sans Flex 圆角排版：
+         * - 仅开启 'ROND' 100 可变轴，绝不硬编码 wght 轴，避免中文 CJK 伪粗体发糊
+         * - 通过 Typeface.create(base, weight, false) 对齐系统字重
+         */
+        public static void applyExpressiveTypeface(TextView tv, int weight, boolean roundedAxis, boolean tabularNums) {
+            if (tv == null) return;
+            Typeface base = resolveBaseTypeface();
+            int safeWeight = Math.max(400, Math.min(700, weight));
+            if (Build.VERSION.SDK_INT >= 28) {
+                tv.setTypeface(Typeface.create(base, safeWeight, false));
+            } else {
+                tv.setTypeface(Typeface.create(base, safeWeight >= 600 ? Typeface.BOLD : Typeface.NORMAL));
+            }
+            tv.getPaint().setFakeBoldText(false);
+            if (roundedAxis && Build.VERSION.SDK_INT >= 26 && cachedGoogleSansFlex != null) {
+                try {
+                    tv.setFontVariationSettings("'ROND' 100");
+                } catch (Throwable ignored) {}
+            }
+            if (tabularNums) {
+                tv.setFontFeatureSettings("tnum");
+            }
+        }
+
+        /** 创建全局无描边大圆角卡片背景。 */
+        public static GradientDrawable createNoStrokeCardBg(int color, float radiusPx) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.RECTANGLE);
+            gd.setColor(color);
+            gd.setCornerRadius(radiusPx);
+            return gd;
+        }
+
+        /** 为 AlertDialog 应用 28dp 无描边 M3E 圆角容器样式。 */
+        public static void styleDialog(AlertDialog dialog, M3ETheme theme, float density) {
+            if (dialog == null || theme == null) return;
+            Window w = dialog.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(createNoStrokeCardBg(theme.surfaceContainer, 28f * density));
+            }
+        }
+
+        /** 无边框 16dp 圆角填充输入框样式（替代 OutlinedTextField 线框感）。 */
+        public static void styleFilledInput(EditText input, M3ETheme theme, float density) {
+            input.setBackground(createNoStrokeCardBg(theme.surfaceContainerHigh, 16f * density));
+            input.setTextColor(theme.onSurface);
+            input.setHintTextColor(theme.onSurfaceVariant);
+            input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            input.setFontFeatureSettings("tnum");
+            int hp = Math.round(14f * density);
+            int vp = Math.round(12f * density);
+            input.setPadding(hp, vp, hp, vp);
+        }
+    }
+
+    /**
+     * 纯 Canvas 抗锯齿矢量图标组件，零外部 drawable/图片依赖。
+     */
+    public static final class VectorIconView extends View {
+        public static final int ICON_APPEARANCE = 1;
+        public static final int ICON_CONTENT = 2;
+        public static final int ICON_MORE = 3;
+        public static final int ICON_REFRESH = 4;
+        public static final int ICON_BACK = 5;
+        public static final int ICON_CHEVRON = 6;
+
+        private final int iconType;
+        private int tintColor;
+        private boolean filled;
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+
+        public VectorIconView(Context context, int iconType, int tintColor) {
+            super(context);
+            this.iconType = iconType;
+            this.tintColor = tintColor;
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        public void setTint(int color) {
+            if (this.tintColor == color) return;
+            this.tintColor = color;
+            invalidate();
+        }
+
+        public void setFilled(boolean filled) {
+            if (this.filled == filled) return;
+            this.filled = filled;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float s = Math.min(w, h);
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float sw = Math.max(1.5f, s * 0.088f);
+            strokePaint.setStrokeWidth(sw);
+            strokePaint.setColor(tintColor);
+            fillPaint.setColor(tintColor);
+
+            switch (iconType) {
+                case ICON_APPEARANCE: {
+                    // 胶囊外观图标：圆角胶囊轮廓 + 内部左侧高亮圆点与右侧短条
+                    float hw = s * 0.42f;
+                    float hh = s * 0.25f;
+                    rect.set(cx - hw, cy - hh, cx + hw, cy + hh);
+                    if (filled) {
+                        fillPaint.setAlpha(48);
+                        canvas.drawRoundRect(rect, hh, hh, fillPaint);
+                        fillPaint.setAlpha(255);
+                    }
+                    canvas.drawRoundRect(rect, hh, hh, strokePaint);
+                    canvas.drawCircle(cx - s * 0.16f, cy, s * 0.09f, fillPaint);
+                    canvas.drawLine(cx + s * 0.03f, cy, cx + s * 0.22f, cy, strokePaint);
+                    break;
+                }
+                case ICON_CONTENT: {
+                    // 2x2 圆角卡片模块图标
+                    float box = s * 0.30f;
+                    float gap = s * 0.06f;
+                    float r = s * 0.08f;
+                    rect.set(cx - gap - box, cy - gap - box, cx - gap, cy - gap);
+                    if (filled) canvas.drawRoundRect(rect, r, r, fillPaint);
+                    else canvas.drawRoundRect(rect, r, r, strokePaint);
+
+                    rect.set(cx + gap, cy - gap - box, cx + gap + box, cy - gap);
+                    canvas.drawRoundRect(rect, r, r, strokePaint);
+
+                    rect.set(cx - gap - box, cy + gap, cx - gap, cy + gap + box);
+                    canvas.drawRoundRect(rect, r, r, strokePaint);
+
+                    rect.set(cx + gap, cy + gap, cx + gap + box, cy + gap + box);
+                    if (filled) canvas.drawRoundRect(rect, r, r, fillPaint);
+                    else canvas.drawRoundRect(rect, r, r, strokePaint);
+                    break;
+                }
+                case ICON_MORE: {
+                    // 交互与更多：三组横向滑块调节线 + 圆点
+                    float x1 = cx - s * 0.34f;
+                    float x2 = cx + s * 0.34f;
+                    float dy = s * 0.24f;
+                    float dr = s * 0.095f;
+                    float[] ys = new float[]{cy - dy, cy, cy + dy};
+                    float[] knobs = new float[]{cx - s * 0.12f, cx + s * 0.14f, cx - s * 0.04f};
+                    for (int i = 0; i < 3; i++) {
+                        canvas.drawLine(x1, ys[i], x2, ys[i], strokePaint);
+                        canvas.drawCircle(knobs[i], ys[i], dr, filled ? fillPaint : fillPaint);
+                    }
+                    break;
+                }
+                case ICON_REFRESH: {
+                    // 环形刷新箭头
+                    float r = s * 0.34f;
+                    rect.set(cx - r, cy - r, cx + r, cy + r);
+                    canvas.drawArc(rect, -35f, 290f, false, strokePaint);
+                    double rad = Math.toRadians(-35f);
+                    float ax = cx + (float) (r * Math.cos(rad));
+                    float ay = cy + (float) (r * Math.sin(rad));
+                    float ah = s * 0.14f;
+                    path.reset();
+                    path.moveTo(ax - ah * 0.15f, ay - ah * 0.95f);
+                    path.lineTo(ax + ah * 0.05f, ay + ah * 0.10f);
+                    path.lineTo(ax - ah * 0.95f, ay + ah * 0.08f);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+                }
+                case ICON_BACK: {
+                    // 左返回箭头
+                    float hw = s * 0.26f;
+                    float hh = s * 0.26f;
+                    canvas.drawLine(cx - hw, cy, cx + hw, cy, strokePaint);
+                    path.reset();
+                    path.moveTo(cx - hw + hh * 0.85f, cy - hh);
+                    path.lineTo(cx - hw, cy);
+                    path.lineTo(cx - hw + hh * 0.85f, cy + hh);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+                }
+                case ICON_CHEVRON: {
+                    // 右箭头 ›
+                    float hw = s * 0.12f;
+                    float hh = s * 0.22f;
+                    path.reset();
+                    path.moveTo(cx - hw, cy - hh);
+                    path.lineTo(cx + hw, cy);
+                    path.lineTo(cx - hw, cy + hh);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+
+    /**
+     * 标志性底部悬浮胶囊导航栏（Floating Pill Navigation Bar）：
+     * - 宽幅 CircleShape 胶囊容器（surfaceContainerHigh，无描边，极淡柔和投影）
+     * - 未选中项仅显示居中图标，选中项弹簧横向展开为「图标 + 短标签」secondaryContainer 胶囊
+     */
+    public static final class FloatingPillNavBar extends LinearLayout {
+
+        public interface OnTabSelectedListener {
+            void onTabSelected(int index);
+        }
+
+        private static final class TabItemHolder {
+            final LinearLayout pill;
+            final GradientDrawable pillBg;
+            final VectorIconView icon;
+            final TextView label;
+            final float expandedExtraW;
+            float progress;
+            ValueAnimator animator;
+
+            TabItemHolder(LinearLayout pill, GradientDrawable pillBg, VectorIconView icon,
+                          TextView label, float expandedExtraW, float initialProgress) {
+                this.pill = pill;
+                this.pillBg = pillBg;
+                this.icon = icon;
+                this.label = label;
+                this.expandedExtraW = expandedExtraW;
+                this.progress = initialProgress;
+            }
+        }
+
+        private final M3ETheme theme;
+        private final ArgbEvaluator colorEval = new ArgbEvaluator();
+        private final List<TabItemHolder> holders = new ArrayList<>();
+        private int selectedIndex = 0;
+        private OnTabSelectedListener listener;
+
+        public FloatingPillNavBar(Context context, M3ETheme theme, String[] labels, int[] iconTypes) {
+            super(context);
+            this.theme = theme;
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setClipChildren(false);
+            setClipToPadding(false);
+
+            int padH = dp(6);
+            int padV = dp(6);
+            setPadding(padH, padV, padH, padV);
+
+            GradientDrawable containerBg = M3ETheme.createNoStrokeCardBg(theme.surfaceContainerHigh, dp(999));
+            setBackground(containerBg);
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    int w = view.getWidth();
+                    int h = view.getHeight();
+                    if (w > 0 && h > 0) {
+                        outline.setRoundRect(0, 0, w, h, h * 0.5f);
+                    }
+                }
+            });
+            setClipToOutline(false);
+            setElevation(dp(6));
+            if (Build.VERSION.SDK_INT >= 28) {
+                setOutlineAmbientShadowColor(Color.argb(15, 0, 0, 0));
+                setOutlineSpotShadowColor(Color.argb(31, 0, 0, 0));
+            }
+
+            int count = Math.min(labels.length, iconTypes.length);
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                boolean isSel = (i == 0);
+
+                LinearLayout pill = new LinearLayout(context);
+                pill.setOrientation(HORIZONTAL);
+                pill.setGravity(Gravity.CENTER);
+                pill.setClickable(true);
+                pill.setFocusable(true);
+                pill.setContentDescription(labels[i]);
+
+                GradientDrawable pillBg = M3ETheme.createNoStrokeCardBg(
+                        isSel ? theme.secondaryContainer : Color.TRANSPARENT, dp(999));
+                pill.setBackground(pillBg);
+
+                VectorIconView icon = new VectorIconView(context, iconTypes[i],
+                        isSel ? theme.onSecondaryContainer : theme.onSurfaceVariant);
+                icon.setFilled(isSel);
+                LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+                pill.addView(icon, iconLp);
+
+                TextView label = new TextView(context);
+                label.setText(labels[i]);
+                label.setSingleLine(true);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                label.setTextColor(theme.onSecondaryContainer);
+                M3ETheme.applyExpressiveTypeface(label, 500, true, false);
+                label.setAlpha(isSel ? 1f : 0f);
+                float measuredTextW = label.getPaint().measureText(labels[i]);
+                // 图标与文字间距 6dp + 选中胶囊两侧额外呼吸留白 16dp，严格防止任何截断
+                float extraLabelW = measuredTextW + dp(6);
+
+                LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                        isSel ? Math.round(measuredTextW) : 0, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lblLp.leftMargin = isSel ? dp(6) : 0;
+                pill.addView(label, lblLp);
+
+                TabItemHolder holder = new TabItemHolder(pill, pillBg, icon, label, extraLabelW, isSel ? 1f : 0f);
+                holders.add(holder);
+
+                int pillH = dp(48);
+                LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                        computePillWidth(holder, isSel ? 1f : 0f), pillH);
+                if (i > 0) pillLp.leftMargin = dp(4);
+                addView(pill, pillLp);
+
+                pill.setOnClickListener(v -> {
+                    if (selectedIndex == idx) return;
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    setSelectedIndex(idx, true);
+                    if (listener != null) listener.onTabSelected(idx);
+                });
+                attachSpringPress(pill, 0.94f);
+                applyHolderState(holder, isSel ? 1f : 0f);
+            }
+        }
+
+        public void setOnTabSelectedListener(OnTabSelectedListener l) {
+            this.listener = l;
+        }
+
+        public int getSelectedIndex() {
+            return selectedIndex;
+        }
+
+        public void setSelectedIndex(int index, boolean animate) {
+            if (index < 0 || index >= holders.size()) return;
+            this.selectedIndex = index;
+            for (int i = 0; i < holders.size(); i++) {
+                TabItemHolder h = holders.get(i);
+                float target = (i == index) ? 1f : 0f;
+                if (h.animator != null) {
+                    h.animator.cancel();
+                    h.animator = null;
+                }
+                if (animate) {
+                    final float start = h.progress;
+                    h.animator = ValueAnimator.ofFloat(start, target);
+                    h.animator.setDuration(360L);
+                    h.animator.setInterpolator(new SpringInterpolator(0.62f, 380f));
+                    h.animator.addUpdateListener(anim -> {
+                        float val = (Float) anim.getAnimatedValue();
+                        h.progress = val;
+                        applyHolderState(h, val);
+                    });
+                    h.animator.start();
+                    if (target > 0.5f) {
+                        h.icon.animate().cancel();
+                        h.icon.setScaleX(0.88f);
+                        h.icon.setScaleY(0.88f);
+                        h.icon.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(280L)
+                                .setInterpolator(springSnappy())
+                                .start();
+                    }
+                } else {
+                    h.progress = target;
+                    applyHolderState(h, target);
+                }
+            }
+        }
+
+        private int computePillWidth(TabItemHolder h, float rawProgress) {
+            float p = Math.max(0f, rawProgress);
+            float baseW = dp(48);
+            float expandedPad = dp(18);
+            return Math.round(baseW + (expandedPad + h.expandedExtraW) * p);
+        }
+
+        private void applyHolderState(TabItemHolder h, float rawProgress) {
+            float clamped = Math.max(0f, Math.min(1f, rawProgress));
+            int pillBgColor = (Integer) colorEval.evaluate(clamped, Color.TRANSPARENT, theme.secondaryContainer);
+            h.pillBg.setColor(pillBgColor);
+            int iconCol = (Integer) colorEval.evaluate(clamped, theme.onSurfaceVariant, theme.onSecondaryContainer);
+            h.icon.setTint(iconCol);
+            h.icon.setFilled(clamped >= 0.5f);
+
+            ViewGroup.LayoutParams rawLp = h.pill.getLayoutParams();
+            if (rawLp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
+                int targetW = computePillWidth(h, rawProgress);
+                if (lp.width != targetW) {
+                    lp.width = targetW;
+                    h.pill.setLayoutParams(lp);
+                }
+            }
+
+            ViewGroup.LayoutParams rawLblLp = h.label.getLayoutParams();
+            if (rawLblLp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lblLp = (LinearLayout.LayoutParams) rawLblLp;
+                float textOnlyW = Math.max(0f, h.expandedExtraW - dp(6));
+                int w = Math.round(textOnlyW * clamped);
+                int lm = Math.round(dp(6) * clamped);
+                if (lblLp.width != w || lblLp.leftMargin != lm) {
+                    lblLp.width = w;
+                    lblLp.leftMargin = lm;
+                    h.label.setLayoutParams(lblLp);
+                }
+            }
+            h.label.setAlpha(Math.max(0f, Math.min(1f, (clamped - 0.18f) / 0.82f)));
+            h.pill.invalidate();
+        }
+
+        private int dp(int v) {
+            return Math.round(TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
         }
     }
 }

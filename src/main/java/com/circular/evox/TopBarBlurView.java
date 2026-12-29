@@ -22,18 +22,20 @@ import android.widget.ScrollView;
  */
 public class TopBarBlurView extends View {
 
-    private final ScrollView targetScroll;
-    private final int statusBarHeightPx;
+    private ScrollView targetScroll;
+    private int statusBarHeightPx;
     private final int bgColor;
     private final float blurRadiusPx;
 
     private RenderNode blurNode;
     private boolean isCapturing = false;
+    private boolean isAttached = false;
 
     private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int lastGradHeight = -1;
+    private int lastSolidHeight = -1;
 
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::invalidate;
 
@@ -62,9 +64,36 @@ public class TopBarBlurView extends View {
         }
     }
 
+    /** 切换 Tab 时动态绑定当前可见的 ScrollView。 */
+    public void setTargetScroll(ScrollView newScroll) {
+        if (this.targetScroll == newScroll) return;
+        if (isAttached && this.targetScroll != null) {
+            try {
+                this.targetScroll.getViewTreeObserver().removeOnScrollChangedListener(scrollListener);
+            } catch (Throwable ignored) {}
+        }
+        this.targetScroll = newScroll;
+        if (isAttached && this.targetScroll != null) {
+            try {
+                this.targetScroll.getViewTreeObserver().addOnScrollChangedListener(scrollListener);
+            } catch (Throwable ignored) {}
+        }
+        invalidate();
+    }
+
+    /** 动态更新实心顶栏高度，使模糊羽化起点与实际状态栏+顶栏高度精确对齐。 */
+    public void updateHeaderHeight(int solidHeightPx) {
+        int clamped = Math.max(1, solidHeightPx);
+        if (this.statusBarHeightPx == clamped) return;
+        this.statusBarHeightPx = clamped;
+        this.lastSolidHeight = -1;
+        invalidate();
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        isAttached = true;
         if (targetScroll != null) {
             try {
                 targetScroll.getViewTreeObserver().addOnScrollChangedListener(scrollListener);
@@ -75,6 +104,7 @@ public class TopBarBlurView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        isAttached = false;
         if (targetScroll != null) {
             try {
                 targetScroll.getViewTreeObserver().removeOnScrollChangedListener(scrollListener);
@@ -84,25 +114,26 @@ public class TopBarBlurView extends View {
     }
 
     private void ensureShaders(int h) {
-        if (h <= 0 || h == lastGradHeight) return;
+        if (h <= 0 || (h == lastGradHeight && statusBarHeightPx == lastSolidHeight)) return;
         lastGradHeight = h;
+        lastSolidHeight = statusBarHeightPx;
 
         float fadeStart = Math.min(0.92f, Math.max(0.55f, (float) statusBarHeightPx / (float) h));
         int rgb = bgColor & 0x00FFFFFF;
 
-        // 模糊层底部羽化蒙版：状态栏区域 100% 保留，底部羽化区平滑过渡到透明
+        // 模糊层底部羽化蒙版：状态栏+顶栏区域保留，底部羽化区平滑过渡到透明
         maskPaint.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
                 new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF},
                 new float[]{0f, fadeStart, 1f},
                 Shader.TileMode.CLAMP));
 
-        // 轻量磨砂叠色层：保证状态栏图标与胶囊在亮/暗卡片上始终清晰可读
+        // 轻量磨砂叠色层：保证顶栏标题、状态与按钮在滚动卡片上方清晰可读
         tintPaint.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
                 new int[]{
-                        (0x9E << 24) | rgb,
-                        (0x7A << 24) | rgb,
+                        (0xB8 << 24) | rgb,
+                        (0x8E << 24) | rgb,
                         rgb
                 },
                 new float[]{0f, fadeStart, 1f},
