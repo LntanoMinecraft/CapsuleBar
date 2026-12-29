@@ -4,7 +4,6 @@ import android.animation.ArgbEvaluator;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -880,14 +879,6 @@ public final class M3EViews {
             return gd;
         }
 
-        public static void styleDialog(AlertDialog dialog, M3ETheme theme, float density) {
-            if (dialog == null || theme == null) return;
-            Window w = dialog.getWindow();
-            if (w != null) {
-                w.setBackgroundDrawable(createNoStrokeCardBg(theme.surfaceContainerHigh, 28f * density));
-            }
-        }
-
         /** 无边框 16dp 圆角填充输入框样式。 */
         public static void styleFilledInput(EditText input, M3ETheme theme, float density) {
             input.setBackground(createNoStrokeCardBg(theme.surfaceContainer, 16f * density));
@@ -953,6 +944,9 @@ public final class M3EViews {
         public static final int ICON_CHEVRON = 6;
         public static final int ICON_ARROW_UP = 7;
         public static final int ICON_ARROW_DOWN = 8;
+        public static final int ICON_INTERACT = 9;
+        public static final int ICON_THEME_SUN = 10;
+        public static final int ICON_THEME_MOON = 11;
 
         private final int iconType;
         private int tintColor;
@@ -1101,6 +1095,47 @@ public final class M3EViews {
                     canvas.drawPath(path, strokePaint);
                     break;
                 }
+                case ICON_INTERACT: {
+                    // 交互图标：外层触控涟漪圆环 + 中心触控圆点
+                    float outerR = s * 0.36f;
+                    if (filled) {
+                        fillPaint.setAlpha(46);
+                        canvas.drawCircle(cx, cy, outerR, fillPaint);
+                        fillPaint.setAlpha(255);
+                    }
+                    rect.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR);
+                    canvas.drawArc(rect, -60f, 220f, false, strokePaint);
+                    canvas.drawArc(rect, 195f, 70f, false, strokePaint);
+                    canvas.drawCircle(cx, cy, s * (filled ? 0.16f : 0.135f), fillPaint);
+                    break;
+                }
+                case ICON_THEME_SUN: {
+                    float r = s * 0.19f;
+                    canvas.drawCircle(cx, cy, r, filled ? fillPaint : strokePaint);
+                    float r1 = s * 0.30f;
+                    float r2 = s * 0.40f;
+                    for (int i = 0; i < 8; i++) {
+                        double ang = Math.toRadians(i * 45.0);
+                        float c = (float) Math.cos(ang);
+                        float sn = (float) Math.sin(ang);
+                        canvas.drawLine(cx + r1 * c, cy + r1 * sn, cx + r2 * c, cy + r2 * sn, strokePaint);
+                    }
+                    break;
+                }
+                case ICON_THEME_MOON: {
+                    float r = s * 0.34f;
+                    path.reset();
+                    rect.set(cx - r, cy - r, cx + r, cy + r);
+                    path.arcTo(rect, 35f, 265f, true);
+                    float ir = r * 0.80f;
+                    float ox = cx + r * 0.34f;
+                    float oy = cy - r * 0.22f;
+                    rect.set(ox - ir, oy - ir, ox + ir, oy + ir);
+                    path.arcTo(rect, -110f, -175f, false);
+                    path.close();
+                    canvas.drawPath(path, filled ? fillPaint : strokePaint);
+                    break;
+                }
                 default:
                     break;
             }
@@ -1109,9 +1144,9 @@ public final class M3EViews {
 
     /**
      * 底部悬浮胶囊导航栏（Floating Pill Navigation Bar）：
-     * - surfaceContainerHigh 容器 + 柔和阴影 + 极细微内边缘光泽感
-     * - 统一滑移的 secondaryContainer 选中药丸指示器（M3ESpring.defaultSpatial() 驱动位移与宽度）
-     * - 选中项：onSecondaryContainer 图标 + 加粗短标签；未选中项：onSurfaceVariant 加粗图标
+     * - surfaceContainerHigh 容器 + 柔和阴影 + 极细微内边缘光泽感 + 严格轮廓裁剪防越界
+     * - 统一滑移的 secondaryContainer 选中药丸指示器（近临界阻尼弹簧 ζ=0.94 + 边界钳位）
+     * - 各 Tab 共享最大文本宽度，切换时总宽恒定零跳动
      */
     public static final class FloatingPillNavBar extends LinearLayout {
 
@@ -1123,14 +1158,16 @@ public final class M3EViews {
             final LinearLayout pill;
             final VectorIconView icon;
             final TextView label;
+            final float textOnlyW;
             final float expandedExtraW;
             float progress;
 
             TabItemHolder(LinearLayout pill, VectorIconView icon, TextView label,
-                          float expandedExtraW, float initialProgress) {
+                          float textOnlyW, float expandedExtraW, float initialProgress) {
                 this.pill = pill;
                 this.icon = icon;
                 this.label = label;
+                this.textOnlyW = textOnlyW;
                 this.expandedExtraW = expandedExtraW;
                 this.progress = initialProgress;
             }
@@ -1157,8 +1194,8 @@ public final class M3EViews {
             setWillNotDraw(false);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setClipChildren(false);
-            setClipToPadding(false);
+            setClipChildren(true);
+            setClipToPadding(true);
 
             int pad = dp(6);
             setPadding(pad, pad, pad, pad);
@@ -1181,6 +1218,7 @@ public final class M3EViews {
                     }
                 }
             });
+            setClipToOutline(true);
             setElevation(dp(6));
             if (Build.VERSION.SDK_INT >= 28) {
                 setOutlineAmbientShadowColor(Color.argb(15, 0, 0, 0));
@@ -1188,6 +1226,16 @@ public final class M3EViews {
             }
 
             int count = Math.min(labels.length, iconTypes.length);
+            TextView measureTv = new TextView(context);
+            measureTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            M3ETheme.applyExpressiveTypeface(measureTv, 600, true, false);
+            float maxLabelW = 0f;
+            for (int i = 0; i < count; i++) {
+                float w = measureTv.getPaint().measureText(labels[i]);
+                if (w > maxLabelW) maxLabelW = w;
+            }
+            float sharedExtraW = maxLabelW + dp(6);
+
             for (int i = 0; i < count; i++) {
                 final int idx = i;
                 boolean isSel = (i == 0);
@@ -1211,15 +1259,16 @@ public final class M3EViews {
                 label.setTextColor(theme.onSecondaryContainer);
                 M3ETheme.applyExpressiveTypeface(label, 600, true, false);
                 label.setAlpha(isSel ? 1f : 0f);
-                float measuredTextW = label.getPaint().measureText(labels[i]);
-                float extraLabelW = measuredTextW + dp(6);
+                float measuredTextW = Math.max(maxLabelW, label.getPaint().measureText(labels[i]));
 
                 LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
                         isSel ? Math.round(measuredTextW) : 0, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lblLp.leftMargin = isSel ? dp(6) : 0;
+                label.setGravity(Gravity.CENTER);
                 pill.addView(label, lblLp);
 
-                TabItemHolder holder = new TabItemHolder(pill, icon, label, extraLabelW, isSel ? 1f : 0f);
+                TabItemHolder holder = new TabItemHolder(
+                        pill, icon, label, measuredTextW, sharedExtraW, isSel ? 1f : 0f);
                 holders.add(holder);
 
                 LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
@@ -1260,6 +1309,25 @@ public final class M3EViews {
             return computePillWidth(holders.get(index), 1f);
         }
 
+        private void clampIndicator(float rawL, float rawR) {
+            float minL = getPaddingLeft();
+            float w = getWidth();
+            float maxR = (w > 0f) ? Math.max(minL, w - getPaddingRight()) : Math.max(minL, rawR);
+            indicatorLeft = Math.max(minL, Math.min(maxR, rawL));
+            indicatorRight = Math.max(indicatorLeft, Math.min(maxR, rawR));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if ((navAnim == null || !navAnim.isRunning()) && !holders.isEmpty()) {
+                float tL = computeTargetLeft(selectedIndex);
+                clampIndicator(tL, tL + computeTargetWidth(selectedIndex));
+                indicatorInitialized = true;
+                invalidate();
+            }
+        }
+
         public void setSelectedIndex(int index, boolean animate) {
             if (index < 0 || index >= holders.size()) return;
             this.selectedIndex = index;
@@ -1284,8 +1352,7 @@ public final class M3EViews {
                     holders.get(i).progress = targetProgress[i];
                     applyHolderState(holders.get(i), targetProgress[i]);
                 }
-                indicatorLeft = targetLeft;
-                indicatorRight = targetRight;
+                clampIndicator(targetLeft, targetRight);
                 indicatorInitialized = true;
                 invalidate();
                 return;
@@ -1293,28 +1360,28 @@ public final class M3EViews {
 
             final float startL = indicatorLeft;
             final float startR = indicatorRight;
-            M3ESpring spring = M3ESpring.defaultSpatial();
+            // 近临界阻尼（ζ=0.94 >= 0.92），消除过冲越界
+            M3ESpring spring = new M3ESpring(0.94f, 520f);
             navAnim = ValueAnimator.ofFloat(0f, 1f);
             navAnim.setDuration(spring.getRecommendedDurationMs());
             navAnim.setInterpolator(spring);
             navAnim.addUpdateListener(anim -> {
-                float f = (Float) anim.getAnimatedValue();
+                float f = Math.max(0f, Math.min(1f, (Float) anim.getAnimatedValue()));
                 for (int i = 0; i < n; i++) {
-                    float p = startProgress[i] + (targetProgress[i] - startProgress[i]) * f;
+                    float p = Math.max(0f, Math.min(1f, startProgress[i] + (targetProgress[i] - startProgress[i]) * f));
                     holders.get(i).progress = p;
                     applyHolderState(holders.get(i), p);
                 }
-                indicatorLeft = startL + (targetLeft - startL) * f;
-                indicatorRight = startR + (targetRight - startR) * f;
+                clampIndicator(startL + (targetLeft - startL) * f, startR + (targetRight - startR) * f);
                 invalidate();
             });
             navAnim.start();
 
             View icon = holders.get(index).icon;
             icon.animate().cancel();
-            icon.setScaleX(0.86f);
-            icon.setScaleY(0.86f);
-            M3ESpring iconSpring = M3ESpring.fastSpatial();
+            icon.setScaleX(0.88f);
+            icon.setScaleY(0.88f);
+            M3ESpring iconSpring = new M3ESpring(0.94f, 640f);
             icon.animate().scaleX(1f).scaleY(1f)
                     .setDuration(iconSpring.getRecommendedDurationMs())
                     .setInterpolator(iconSpring)
@@ -1325,9 +1392,11 @@ public final class M3EViews {
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (!indicatorInitialized && !holders.isEmpty()) {
-                indicatorLeft = computeTargetLeft(selectedIndex);
-                indicatorRight = indicatorLeft + computeTargetWidth(selectedIndex);
+                float tL = computeTargetLeft(selectedIndex);
+                clampIndicator(tL, tL + computeTargetWidth(selectedIndex));
                 indicatorInitialized = true;
+            } else if (indicatorInitialized) {
+                clampIndicator(indicatorLeft, indicatorRight);
             }
             if (indicatorRight > indicatorLeft) {
                 float top = getPaddingTop();
@@ -1353,9 +1422,9 @@ public final class M3EViews {
         }
 
         private int computePillWidth(TabItemHolder h, float rawProgress) {
-            float p = Math.max(0f, rawProgress);
-            float baseW = dp(50);
-            float expandedPad = dp(20);
+            float p = Math.max(0f, Math.min(1f, rawProgress));
+            float baseW = dp(48);
+            float expandedPad = dp(18);
             return Math.round(baseW + (expandedPad + h.expandedExtraW) * p);
         }
 
@@ -1368,7 +1437,7 @@ public final class M3EViews {
             ViewGroup.LayoutParams rawLp = h.pill.getLayoutParams();
             if (rawLp instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
-                int targetW = computePillWidth(h, rawProgress);
+                int targetW = computePillWidth(h, clamped);
                 if (lp.width != targetW) {
                     lp.width = targetW;
                     h.pill.setLayoutParams(lp);
@@ -1378,8 +1447,7 @@ public final class M3EViews {
             ViewGroup.LayoutParams rawLblLp = h.label.getLayoutParams();
             if (rawLblLp instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams lblLp = (LinearLayout.LayoutParams) rawLblLp;
-                float textOnlyW = Math.max(0f, h.expandedExtraW - dp(6));
-                int w = Math.round(textOnlyW * clamped);
+                int w = Math.round(h.textOnlyW * clamped);
                 int lm = Math.round(dp(6) * clamped);
                 if (lblLp.width != w || lblLp.leftMargin != lm) {
                     lblLp.width = w;
@@ -1552,38 +1620,69 @@ public final class M3EViews {
             }
         }
 
+        /** 强制保证弹窗横向铺开并在平板上限制最大宽度的宿主容器。 */
+        private static final class MaxWidthSheetHost extends FrameLayout {
+            private final int maxWidthPx;
+
+            MaxWidthSheetHost(Context context, int maxWidthPx) {
+                super(context);
+                this.maxWidthPx = maxWidthPx;
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int screenW = getResources().getDisplayMetrics().widthPixels;
+                int maxW = Math.min(screenW, maxWidthPx);
+                int mode = MeasureSpec.getMode(widthMeasureSpec);
+                int size = MeasureSpec.getSize(widthMeasureSpec);
+                int targetW = (mode == MeasureSpec.EXACTLY && size > 0) ? Math.min(size, maxW) : maxW;
+                super.onMeasure(MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY), heightMeasureSpec);
+            }
+        }
+
+        /** 在 WRAP_CONTENT 弹窗高度下安全限高的滚动容器（不使用 weight=1f 避免挤压塌缩）。 */
+        private static final class MaxHeightScrollView extends ScrollView {
+            private final int maxHeightPx;
+
+            MaxHeightScrollView(Context context, int maxHeightPx) {
+                super(context);
+                this.maxHeightPx = maxHeightPx;
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int hMode = MeasureSpec.getMode(heightMeasureSpec);
+                int hSize = MeasureSpec.getSize(heightMeasureSpec);
+                int capped = (hMode == MeasureSpec.UNSPECIFIED) ? maxHeightPx : Math.min(hSize, maxHeightPx);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST));
+            }
+        }
+
         private final Context context;
         private final M3ETheme theme;
         private final Dialog dialog;
-        private final FrameLayout backdrop;
+        private final MaxWidthSheetHost sheetHost;
         private final LinearLayout sheetCard;
         private final TextView subtitleView;
+        private final float baseDimAmount;
         private boolean dismissing = false;
 
         private M3EBottomSheet(Context context, M3ETheme theme, String title, String subtitle,
                                View contentView, boolean wrapInScroll, Action... actions) {
             this.context = context;
             this.theme = theme;
+            this.baseDimAmount = theme.isDark ? 0.56f : 0.36f;
 
             dialog = new Dialog(context, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             dialog.setCancelable(true);
             dialog.setCanceledOnTouchOutside(true);
 
-            Window w = dialog.getWindow();
-            if (w != null) {
-                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-                w.setDimAmount(0f);
-                M3ETheme.applyWindowEdgeToEdge(w, theme.isDark);
-            }
+            int maxSheetWidthPx = dp(560);
+            sheetHost = new MaxWidthSheetHost(context, maxSheetWidthPx);
+            sheetHost.setBackgroundColor(Color.TRANSPARENT);
 
-            backdrop = new FrameLayout(context);
-            backdrop.setBackgroundColor(Color.argb(theme.isDark ? 140 : 96, 0, 0, 0));
-            backdrop.setAlpha(0f);
-            backdrop.setOnClickListener(v -> dismiss());
-
+            int fallbackNavH = resolveNavigationBarHeightFallback(context);
             sheetCard = new LinearLayout(context);
             sheetCard.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable sheetBg = new GradientDrawable();
@@ -1593,7 +1692,7 @@ public final class M3EViews {
             sheetBg.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
             sheetCard.setBackground(sheetBg);
             sheetCard.setClickable(true);
-            sheetCard.setPadding(dp(20), dp(10), dp(20), dp(20));
+            sheetCard.setPadding(dp(20), dp(10), dp(20), fallbackNavH + dp(20));
 
             // 顶部 32dp x 4dp 拖拽手柄
             View handle = new View(context);
@@ -1613,7 +1712,8 @@ public final class M3EViews {
             titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
             titleTv.setTextColor(theme.onSurface);
             M3ETheme.applyExpressiveTypeface(titleTv, 600, true, false);
-            headerBox.addView(titleTv);
+            headerBox.addView(titleTv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             subtitleView = new TextView(context);
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -1634,36 +1734,23 @@ public final class M3EViews {
             hbLp.bottomMargin = dp(14);
             sheetCard.addView(headerBox, hbLp);
 
-            // 中间内容区（最大高度由屏幕 85% 约束）
+            // 中间内容区（最高 60% 屏幕高度，避免 weight=1f 在 WRAP_CONTENT 窗口下塌缩）
             ScrollView scrollView = null;
-            int maxContentH = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.62f);
+            int maxContentH = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.60f);
             if (contentView != null) {
                 if (wrapInScroll) {
-                    scrollView = new ScrollView(context);
+                    scrollView = new MaxHeightScrollView(context, maxContentH);
                     scrollView.setVerticalScrollBarEnabled(false);
+                    scrollView.setFillViewport(false);
                     scrollView.addView(contentView, new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    svLp.weight = 1f;
-                    sheetCard.addView(scrollView, svLp);
+                    sheetCard.addView(scrollView, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 } else {
-                    LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    cLp.weight = 1f;
-                    sheetCard.addView(contentView, cLp);
+                    sheetCard.addView(contentView, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
             }
-
-            // 限制卡片总最大高度不超过屏幕 85%
-            final int maxSheetH = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.85f);
-            sheetCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (b - t > maxSheetH) {
-                    ViewGroup.LayoutParams lp = v.getLayoutParams();
-                    lp.height = maxSheetH;
-                    v.setLayoutParams(lp);
-                }
-            });
 
             // 底部按钮行
             if (actions != null && actions.length > 0) {
@@ -1705,7 +1792,7 @@ public final class M3EViews {
                 sheetCard.addView(btnRow, brLp);
             }
 
-            // 跟手下滑关闭（挂载在手柄与标题区，及内容为空/未滚动时）
+            // 跟手下滑关闭（挂载在手柄、标题区，及 ScrollView 顶部下拉时）
             attachDragToDismiss(handle);
             attachDragToDismiss(headerBox);
             if (scrollView != null) {
@@ -1726,7 +1813,7 @@ public final class M3EViews {
                         if (draggingSheet[0]) {
                             float ty = Math.max(0f, dy - slop);
                             sheetCard.setTranslationY(ty);
-                            backdrop.setAlpha(Math.max(0.15f, 1f - ty / dpf(320f)));
+                            updateWindowDim(Math.max(0.15f, 1f - ty / dpf(320f)));
                             return true;
                         }
                     } else if (draggingSheet[0] && (ev.getActionMasked() == MotionEvent.ACTION_UP
@@ -1740,18 +1827,23 @@ public final class M3EViews {
             }
 
             FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            backdrop.addView(sheetCard, cardLp);
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            sheetHost.addView(sheetCard, cardLp);
 
-            backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
+            sheetCard.setOnApplyWindowInsetsListener((v, insets) -> {
                 int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
                 int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                sheetCard.setPadding(dp(20), dp(10), dp(20), Math.max(navBottom, imeBottom) + dp(20));
+                v.setPadding(dp(20), dp(10), dp(20), Math.max(navBottom, imeBottom) + dp(20));
                 return insets;
             });
 
-            dialog.setContentView(backdrop, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            dialog.setContentView(sheetHost, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // 严格在 setContentView 之后配置 Window 参数
+            applyDialogWindowLayout();
+
+            dialog.setOnCancelListener(d -> dismissing = true);
             dialog.setOnKeyListener((d, keyCode, event) -> {
                 if (keyCode == android.view.KeyEvent.KEYCODE_BACK
                         && event.getAction() == android.view.KeyEvent.ACTION_UP) {
@@ -1760,9 +1852,37 @@ public final class M3EViews {
                 }
                 return false;
             });
-            // 抑制未使用警告（保留高度计算语义）
-            if (contentView != null && maxContentH > 0) {
-                contentView.setMinimumHeight(0);
+        }
+
+        private static int resolveNavigationBarHeightFallback(Context ctx) {
+            try {
+                int id = ctx.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                if (id > 0) return ctx.getResources().getDimensionPixelSize(id);
+            } catch (Throwable ignored) {}
+            return 0;
+        }
+
+        private void applyDialogWindowLayout() {
+            Window w = dialog.getWindow();
+            if (w == null) return;
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            View decor = w.getDecorView();
+            if (decor != null) {
+                decor.setPadding(0, 0, 0, 0);
+            }
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(baseDimAmount);
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            M3ETheme.applyWindowEdgeToEdge(w, theme.isDark);
+        }
+
+        private void updateWindowDim(float fraction) {
+            Window w = dialog.getWindow();
+            if (w != null) {
+                float f = Math.max(0f, Math.min(1f, fraction));
+                w.setDimAmount(baseDimAmount * f);
             }
         }
 
@@ -1777,7 +1897,7 @@ public final class M3EViews {
                     case MotionEvent.ACTION_MOVE: {
                         float dy = Math.max(0f, ev.getRawY() - startY[0]);
                         sheetCard.setTranslationY(dy);
-                        backdrop.setAlpha(Math.max(0.15f, 1f - dy / dpf(320f)));
+                        updateWindowDim(Math.max(0.15f, 1f - dy / dpf(320f)));
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
@@ -1794,10 +1914,10 @@ public final class M3EViews {
             if (isUp && sheetCard.getTranslationY() > dpf(96f)) {
                 dismiss();
             } else {
-                M3ESpring s = M3ESpring.fastSpatial();
+                M3ESpring s = new M3ESpring(0.95f, 520f);
                 sheetCard.animate().translationY(0f).setDuration(s.getRecommendedDurationMs())
                         .setInterpolator(s).start();
-                backdrop.animate().alpha(1f).setDuration(180L).start();
+                updateWindowDim(1f);
             }
         }
 
@@ -1815,21 +1935,20 @@ public final class M3EViews {
                 Activity a = (Activity) context;
                 if (a.isFinishing() || a.isDestroyed()) return;
             }
+            dismissing = false;
             dialog.show();
-            float startOffset = Math.max(dpf(260f), context.getResources().getDisplayMetrics().heightPixels * 0.45f);
+            // 双重巩固：show() 后再重申一次 Window 尺寸、透明底与贴底重力
+            applyDialogWindowLayout();
+            float startOffset = Math.max(dpf(260f), context.getResources().getDisplayMetrics().heightPixels * 0.40f);
             sheetCard.setTranslationY(startOffset);
-            backdrop.setAlpha(0f);
-            backdrop.post(() -> {
+            sheetHost.post(() -> {
                 float h = sheetCard.getHeight() > 0 ? sheetCard.getHeight() : startOffset;
                 sheetCard.setTranslationY(h);
-                M3ESpring s = M3ESpring.defaultSpatial();
+                // 近临界阻尼避免上冲露出底缝
+                M3ESpring s = new M3ESpring(0.95f, 440f);
                 sheetCard.animate().translationY(0f)
                         .setDuration(s.getRecommendedDurationMs())
                         .setInterpolator(s)
-                        .start();
-                backdrop.animate().alpha(1f)
-                        .setDuration(220L)
-                        .setInterpolator(M3ESpring.fastEffects())
                         .start();
             });
         }
@@ -1839,8 +1958,6 @@ public final class M3EViews {
             dismissing = true;
             float dist = Math.max(sheetCard.getHeight(), dpf(240f));
             sheetCard.animate().cancel();
-            backdrop.animate().cancel();
-            backdrop.animate().alpha(0f).setDuration(180L).start();
             sheetCard.animate().translationY(dist).setDuration(200L)
                     .setInterpolator(M3ESpring.fastEffects())
                     .withEndAction(() -> {

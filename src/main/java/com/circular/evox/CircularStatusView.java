@@ -103,6 +103,7 @@ public class CircularStatusView extends View {
     public float restingTranslationX = 0f;
     public boolean isTransitionOverlay = false;
     public boolean suppressDrawForGlide = false;
+    public boolean previewMode = false;
     private int burnInStepOffset = 0;
     private int lastVisibleCapsuleCount = -1;
     private BurnInTicker burnInTicker;
@@ -233,12 +234,18 @@ public class CircularStatusView extends View {
         applyCurrentTextTypeface();
         syncWaveAnimator();
         this.hapticEnabled = cfg.hapticEnabled;
-        this.hasGestureActive = cfg.hasAnyGesture();
-        setClickable(this.hasGestureActive);
-        setLongClickable(this.hasGestureActive);
+        if (previewMode) {
+            this.hasGestureActive = false;
+            setClickable(false);
+            setLongClickable(false);
+        } else {
+            this.hasGestureActive = cfg.hasAnyGesture();
+            setClickable(this.hasGestureActive);
+            setLongClickable(this.hasGestureActive);
 
-        syncOffsetXLayout();
-        setTranslationY(dp2px(this.offsetYdp));
+            syncOffsetXLayout();
+            setTranslationY(dp2px(this.offsetYdp));
+        }
         if (layoutChanged) {
             requestLayout();
         }
@@ -351,7 +358,7 @@ public class CircularStatusView extends View {
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        post(this::clampToScreenRightEdge);
+        if (!previewMode) post(this::clampToScreenRightEdge);
     }
 
     private void clampToScreenRightEdge() {
@@ -582,6 +589,10 @@ public class CircularStatusView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         captureStatusBarClockFontIfNeeded();
+        if (previewMode) {
+            syncWaveAnimator();
+            return;
+        }
         disableParentClipping(8);
         syncOffsetXLayout();
         setTranslationY(dp2px(offsetYdp));
@@ -774,7 +785,7 @@ public class CircularStatusView extends View {
     }
 
     private float[] getBurnInShiftPx() {
-        if (!antiBurnIn) return new float[]{0f, 0f, 0f, 0f};
+        if (previewMode || !antiBurnIn) return new float[]{0f, 0f, 0f, 0f};
         int step = (int) (((System.currentTimeMillis() / 60_000L) + burnInStepOffset) % BURN_IN_ORBIT.length);
         float[] raw = BURN_IN_ORBIT[step];
         float d = getResources().getDisplayMetrics().density;
@@ -894,7 +905,7 @@ public class CircularStatusView extends View {
             setScaleX(visualScale);
             setScaleY(visualScale);
         }
-        if (visualScale > 1.005f) {
+        if (!previewMode && visualScale > 1.005f) {
             disableParentClipping(8);
         }
         setPivotX(measuredW / 2f);
@@ -925,7 +936,7 @@ public class CircularStatusView extends View {
         float h = getHeight();
         if (w <= 0f || h <= 0f) return;
 
-        if (!sAliveLogged) {
+        if (!previewMode && !sAliveLogged) {
             sAliveLogged = true;
             HookBridge.log("CapsuleBar ALIVE v115 (v8.1 · API 101) style=" + style + " w=" + (int) w + " h=" + (int) h);
         }
@@ -937,7 +948,7 @@ public class CircularStatusView extends View {
                 drawCapsuleStyle(canvas, w, h);
             }
         } catch (Throwable t) {
-            HookBridge.log("CapsuleBar onDraw err: " + t);
+            if (!previewMode) HookBridge.log("CapsuleBar onDraw err: " + t);
         }
     }
 
@@ -2283,7 +2294,7 @@ public class CircularStatusView extends View {
      */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (!hasGestureActive) return false;
+        if (previewMode || !hasGestureActive) return false;
         int act = ev.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) {
             downRawX = ev.getRawX();
