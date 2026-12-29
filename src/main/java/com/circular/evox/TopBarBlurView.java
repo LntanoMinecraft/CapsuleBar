@@ -372,11 +372,24 @@ public class TopBarBlurView extends View {
         }
     }
 
+    private float computeScrollFadeProgress() {
+        if (targetScroll == null) return 0f;
+        int sy = Math.max(0, targetScroll.getScrollY());
+        if (sy <= 0) return 0f;
+        float range = Math.max(1f, 24f * density);
+        float t = Math.max(0f, Math.min(1f, sy / range));
+        return t * t * (3f - 2f * t);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0 || isCapturing) return;
+
+        // 绑定当前 Tab 的 scrollY：未滚动时完全透明，避免误糊顶部首行标题与预览卡片
+        float fade = computeScrollFadeProgress();
+        if (fade <= 0.001f) return;
 
         ensureGradientShaders(h);
 
@@ -399,6 +412,7 @@ public class TopBarBlurView extends View {
                             isCapturing = false;
                         }
                         if (ok) {
+                            agslNode.setAlpha(fade);
                             canvas.drawRenderNode(agslNode);
                             return;
                         }
@@ -420,6 +434,9 @@ public class TopBarBlurView extends View {
                         isCapturing = false;
                     }
                     if (ok) {
+                        int outerSave = (fade < 0.999f)
+                                ? canvas.saveLayerAlpha(0f, 0f, w, h, Math.round(255f * fade))
+                                : -1;
                         for (int i = 0; i < PYRAMID_LAYERS; i++) {
                             float layerH = pyramidEndPx[i];
                             int save = canvas.saveLayer(0f, 0f, w, layerH, null);
@@ -428,6 +445,9 @@ public class TopBarBlurView extends View {
                             canvas.restoreToCount(save);
                         }
                         canvas.drawRect(0f, 0f, w, h, tintPaint);
+                        if (outerSave >= 0) {
+                            canvas.restoreToCount(outerSave);
+                        }
                         return;
                     }
                 }
@@ -435,6 +455,7 @@ public class TopBarBlurView extends View {
         }
 
         // 3. 软渲染 / 兜底：16-stop 非线性渐变遮罩
+        fallbackPaint.setAlpha(Math.round(255f * fade));
         canvas.drawRect(0f, 0f, w, h, fallbackPaint);
     }
 }

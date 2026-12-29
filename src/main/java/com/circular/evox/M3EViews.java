@@ -198,6 +198,166 @@ public final class M3EViews {
         });
     }
 
+    private static final class ExpandState {
+        boolean expanded;
+        ValueAnimator anim;
+
+        ExpandState(boolean expanded) {
+            this.expanded = expanded;
+        }
+    }
+
+    private static final java.util.WeakHashMap<View, ExpandState> EXPAND_STATES = new java.util.WeakHashMap<>();
+
+    /**
+     * 平滑展开/收起动态子区域（使用 WeakHashMap 保存状态，避免占用 View.setTag()）。
+     */
+    public static void setExpandableVisibility(View target, boolean expand, boolean animate, Runnable onExpanded) {
+        if (target == null) return;
+        ViewGroup.LayoutParams rawLp = target.getLayoutParams();
+        if (rawLp == null) {
+            target.setVisibility(expand ? View.VISIBLE : View.GONE);
+            if (expand && onExpanded != null) onExpanded.run();
+            return;
+        }
+        ExpandState state = EXPAND_STATES.get(target);
+        if (state == null) {
+            state = new ExpandState(target.getVisibility() == View.VISIBLE);
+            EXPAND_STATES.put(target, state);
+        }
+
+        if (!animate) {
+            if (state.anim != null) {
+                state.anim.cancel();
+                state.anim = null;
+            }
+            state.expanded = expand;
+            rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            target.setLayoutParams(rawLp);
+            target.setAlpha(1f);
+            target.setVisibility(expand ? View.VISIBLE : View.GONE);
+            return;
+        }
+
+        if (state.expanded == expand && state.anim == null) {
+            return;
+        }
+        if (state.expanded == expand && state.anim != null && state.anim.isRunning()) {
+            return;
+        }
+
+        if (state.anim != null) {
+            state.anim.cancel();
+            state.anim = null;
+        }
+        state.expanded = expand;
+        final ExpandState stateRef = state;
+
+        if (expand) {
+            int startH = (target.getVisibility() == View.VISIBLE && target.getHeight() > 0)
+                    ? target.getHeight() : 0;
+            int availW = 0;
+            ViewParent p = target.getParent();
+            if (p instanceof View) {
+                View pv = (View) p;
+                availW = pv.getWidth() - pv.getPaddingLeft() - pv.getPaddingRight();
+            }
+            if (availW <= 0) {
+                float d = target.getResources().getDisplayMetrics().density;
+                availW = Math.max(1, target.getResources().getDisplayMetrics().widthPixels - Math.round(72f * d));
+            }
+            target.setVisibility(View.VISIBLE);
+            target.measure(
+                    View.MeasureSpec.makeMeasureSpec(availW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            final int targetH = target.getMeasuredHeight();
+            if (targetH <= 0) {
+                rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                target.setLayoutParams(rawLp);
+                target.setAlpha(1f);
+                if (onExpanded != null) onExpanded.run();
+                return;
+            }
+            rawLp.height = Math.max(1, startH);
+            target.setAlpha(startH == 0 ? 0f : target.getAlpha());
+            target.setLayoutParams(rawLp);
+
+            M3ESpring s = new M3ESpring(0.92f, 480f);
+            final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(s.getRecommendedDurationMs());
+            anim.setInterpolator(s);
+            stateRef.anim = anim;
+            anim.addUpdateListener(a -> {
+                if (stateRef.anim != anim) return;
+                float f = Math.max(0f, Math.min(1f, (Float) a.getAnimatedValue()));
+                ViewGroup.LayoutParams lp = target.getLayoutParams();
+                if (lp != null) {
+                    lp.height = Math.max(1, Math.round(startH + (targetH - startH) * f));
+                    target.setLayoutParams(lp);
+                }
+                target.setAlpha(Math.min(1f, f * 1.25f));
+                target.requestLayout();
+            });
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (stateRef.anim != anim) return;
+                    stateRef.anim = null;
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    if (lp != null) {
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        target.setLayoutParams(lp);
+                    }
+                    target.setAlpha(1f);
+                    target.requestLayout();
+                    if (onExpanded != null) onExpanded.run();
+                }
+            });
+            anim.start();
+        } else {
+            if (target.getVisibility() != View.VISIBLE || target.getHeight() <= 0) {
+                target.setVisibility(View.GONE);
+                rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                target.setLayoutParams(rawLp);
+                target.setAlpha(1f);
+                return;
+            }
+            final int startH = target.getHeight();
+            final float startA = target.getAlpha();
+            final ValueAnimator anim = ValueAnimator.ofFloat(1f, 0f);
+            anim.setDuration(220L);
+            anim.setInterpolator(M3ESpring.fastEffects());
+            stateRef.anim = anim;
+            anim.addUpdateListener(a -> {
+                if (stateRef.anim != anim) return;
+                float f = Math.max(0f, Math.min(1f, (Float) a.getAnimatedValue()));
+                ViewGroup.LayoutParams lp = target.getLayoutParams();
+                if (lp != null) {
+                    lp.height = Math.max(0, Math.round(startH * f));
+                    target.setLayoutParams(lp);
+                }
+                target.setAlpha(startA * f);
+                target.requestLayout();
+            });
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (stateRef.anim != anim) return;
+                    stateRef.anim = null;
+                    target.setVisibility(View.GONE);
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    if (lp != null) {
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        target.setLayoutParams(lp);
+                    }
+                    target.setAlpha(1f);
+                    target.requestLayout();
+                }
+            });
+            anim.start();
+        }
+    }
+
     /** M3 Expressive 药丸按钮：无阴影，全圆角，弹簧按压反馈。 */
     public static void styleTonalPillButton(Button btn, int bgColor, int textColor, float radiusPx) {
         btn.setAllCaps(false);
@@ -1640,13 +1800,32 @@ public final class M3EViews {
             }
         }
 
-        /** 在 WRAP_CONTENT 弹窗高度下安全限高的滚动容器（不使用 weight=1f 避免挤压塌缩）。 */
-        private static final class MaxHeightScrollView extends ScrollView {
-            private final int maxHeightPx;
+        private interface SheetDragCallback {
+            void onDragStart();
+            void onDragMove(float translationY);
+            void onDragEnd(boolean isUp);
+        }
 
-            MaxHeightScrollView(Context context, int maxHeightPx) {
+        /** 中间可滚动区：仅在列表确切到达顶部且明显下拉时才接管为关闭弹窗手势，绝不劫持正常列表滚动。 */
+        private static final class SheetScrollView extends ScrollView {
+            private int maxHeightPx;
+            private final float touchSlop;
+            private float downRawX;
+            private float downRawY;
+            private float dragStartRawY;
+            private boolean draggingSheet;
+            private boolean lockedToScroll;
+            private SheetDragCallback dragCallback;
+
+            SheetScrollView(Context context, int maxHeightPx, SheetDragCallback dragCallback) {
                 super(context);
-                this.maxHeightPx = maxHeightPx;
+                this.maxHeightPx = Math.max(1, maxHeightPx);
+                this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+                this.dragCallback = dragCallback;
+            }
+
+            void setDynamicMaxHeight(int maxHeightPx) {
+                this.maxHeightPx = Math.max(1, maxHeightPx);
             }
 
             @Override
@@ -1656,15 +1835,189 @@ public final class M3EViews {
                 int capped = (hMode == MeasureSpec.UNSPECIFIED) ? maxHeightPx : Math.min(hSize, maxHeightPx);
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST));
             }
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawX = ev.getRawX();
+                    downRawY = ev.getRawY();
+                    draggingSheet = false;
+                    lockedToScroll = false;
+                    return super.dispatchTouchEvent(ev);
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    if (draggingSheet) {
+                        float ty = Math.max(0f, ev.getRawY() - dragStartRawY);
+                        if (dragCallback != null) dragCallback.onDragMove(ty);
+                        return true;
+                    }
+                    float dy = ev.getRawY() - downRawY;
+                    float dx = Math.abs(ev.getRawX() - downRawX);
+                    if (!lockedToScroll) {
+                        if (dy < -touchSlop || (canScrollVertically(-1) && Math.abs(dy) > touchSlop)) {
+                            // 向上滚动或尚未滚到顶部时锁定为列表滚动，绝不拦截
+                            lockedToScroll = true;
+                        } else if (!canScrollVertically(-1) && dy > touchSlop && dy > dx * 1.2f) {
+                            draggingSheet = true;
+                            dragStartRawY = ev.getRawY();
+                            if (dragCallback != null) dragCallback.onDragStart();
+                            MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                            return true;
+                        }
+                    }
+                    return super.dispatchTouchEvent(ev);
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    if (draggingSheet) {
+                        draggingSheet = false;
+                        if (dragCallback != null) dragCallback.onDragEnd(action == MotionEvent.ACTION_UP);
+                        return true;
+                    }
+                    lockedToScroll = false;
+                    return super.dispatchTouchEvent(ev);
+                }
+                return super.dispatchTouchEvent(ev);
+            }
+        }
+
+        /** 三段式固定容器：严格限制总高 ≤ 75% 屏高，先分配固定顶/底高度再把剩余空间交给中间 ScrollView。 */
+        private static final class ThreeSectionSheetCard extends LinearLayout {
+            private final int maxTotalHeightPx;
+            private final int minScrollHeightPx;
+            private View fixedTop;
+            private SheetScrollView scrollSection;
+            private View fixedBottom;
+
+            ThreeSectionSheetCard(Context context, int maxTotalHeightPx) {
+                super(context);
+                this.maxTotalHeightPx = Math.max(1, maxTotalHeightPx);
+                this.minScrollHeightPx = Math.round(TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 100f, context.getResources().getDisplayMetrics()));
+                setOrientation(VERTICAL);
+            }
+
+            void bindSections(View fixedTop, SheetScrollView scrollSection, View fixedBottom) {
+                this.fixedTop = fixedTop;
+                this.scrollSection = scrollSection;
+                this.fixedBottom = fixedBottom;
+            }
+
+            private int measureSectionHeightWithMargins(View v, int parentWSpec) {
+                if (v == null || v.getVisibility() == View.GONE) return 0;
+                int vMargins = 0;
+                if (v.getLayoutParams() instanceof MarginLayoutParams) {
+                    MarginLayoutParams mlp = (MarginLayoutParams) v.getLayoutParams();
+                    vMargins = mlp.topMargin + mlp.bottomMargin;
+                }
+                measureChildWithMargins(v, parentWSpec, 0, MeasureSpec.makeMeasureSpec(maxTotalHeightPx, MeasureSpec.AT_MOST), 0);
+                return v.getMeasuredHeight() + vMargins;
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                if (scrollSection != null) {
+                    int topH = measureSectionHeightWithMargins(fixedTop, widthMeasureSpec);
+                    int botH = measureSectionHeightWithMargins(fixedBottom, widthMeasureSpec);
+                    int availScrollH = Math.max(minScrollHeightPx,
+                            maxTotalHeightPx - getPaddingTop() - getPaddingBottom() - topH - botH);
+                    scrollSection.setDynamicMaxHeight(availScrollH);
+                }
+                int hMode = MeasureSpec.getMode(heightMeasureSpec);
+                int hSize = MeasureSpec.getSize(heightMeasureSpec);
+                int cappedH = (hMode == MeasureSpec.UNSPECIFIED) ? maxTotalHeightPx : Math.min(hSize, maxTotalHeightPx);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cappedH, MeasureSpec.AT_MOST));
+            }
+        }
+
+        /** API 33 预测性返回适配（独立静态类避免低版本类校验失败）。 */
+        private static final class BackCallbackApi33 {
+            private final android.window.OnBackInvokedDispatcher dispatcher;
+            private final android.window.OnBackInvokedCallback callback;
+            private boolean registered = false;
+
+            BackCallbackApi33(Dialog dialog, Runnable onInvoked) {
+                this.dispatcher = dialog.getOnBackInvokedDispatcher();
+                this.callback = onInvoked::run;
+            }
+
+            void register() {
+                if (registered || dispatcher == null) return;
+                try {
+                    dispatcher.registerOnBackInvokedCallback(
+                            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                    registered = true;
+                } catch (Throwable ignored) {}
+            }
+
+            void unregister() {
+                if (!registered || dispatcher == null) return;
+                try {
+                    dispatcher.unregisterOnBackInvokedCallback(callback);
+                } catch (Throwable ignored) {}
+                registered = false;
+            }
+        }
+
+        /** API 34+ 原生跟手缩放预测性返回适配（独立静态类避免 API 31–33 类校验失败）。 */
+        private static final class BackCallbackApi34 {
+            private final android.window.OnBackInvokedDispatcher dispatcher;
+            private final android.window.OnBackAnimationCallback callback;
+            private boolean registered = false;
+
+            BackCallbackApi34(Dialog dialog, M3EBottomSheet sheet) {
+                this.dispatcher = dialog.getOnBackInvokedDispatcher();
+                this.callback = new android.window.OnBackAnimationCallback() {
+                    @Override
+                    public void onBackStarted(android.window.BackEvent backEvent) {
+                        sheet.onPredictiveBackStarted();
+                    }
+
+                    @Override
+                    public void onBackProgressed(android.window.BackEvent backEvent) {
+                        float p = backEvent != null ? backEvent.getProgress() : 0f;
+                        sheet.onPredictiveBackProgressed(p);
+                    }
+
+                    @Override
+                    public void onBackCancelled() {
+                        sheet.onPredictiveBackCancelled();
+                    }
+
+                    @Override
+                    public void onBackInvoked() {
+                        sheet.dismiss();
+                    }
+                };
+            }
+
+            void register() {
+                if (registered || dispatcher == null) return;
+                try {
+                    dispatcher.registerOnBackInvokedCallback(
+                            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                    registered = true;
+                } catch (Throwable ignored) {}
+            }
+
+            void unregister() {
+                if (!registered || dispatcher == null) return;
+                try {
+                    dispatcher.unregisterOnBackInvokedCallback(callback);
+                } catch (Throwable ignored) {}
+                registered = false;
+            }
         }
 
         private final Context context;
         private final M3ETheme theme;
         private final Dialog dialog;
         private final MaxWidthSheetHost sheetHost;
-        private final LinearLayout sheetCard;
+        private final ThreeSectionSheetCard sheetCard;
         private final TextView subtitleView;
         private final float baseDimAmount;
+        private Object backCallbackHolder;
         private boolean dismissing = false;
 
         private M3EBottomSheet(Context context, M3ETheme theme, String title, String subtitle,
@@ -1678,13 +2031,14 @@ public final class M3EViews {
             dialog.setCancelable(true);
             dialog.setCanceledOnTouchOutside(true);
 
+            int screenH = context.getResources().getDisplayMetrics().heightPixels;
+            int maxSheetHeightPx = Math.round(screenH * 0.75f);
             int maxSheetWidthPx = dp(560);
             sheetHost = new MaxWidthSheetHost(context, maxSheetWidthPx);
             sheetHost.setBackgroundColor(Color.TRANSPARENT);
 
             int fallbackNavH = resolveNavigationBarHeightFallback(context);
-            sheetCard = new LinearLayout(context);
-            sheetCard.setOrientation(LinearLayout.VERTICAL);
+            sheetCard = new ThreeSectionSheetCard(context, maxSheetHeightPx);
             GradientDrawable sheetBg = new GradientDrawable();
             sheetBg.setShape(GradientDrawable.RECTANGLE);
             sheetBg.setColor(theme.surfaceContainerHigh);
@@ -1694,7 +2048,10 @@ public final class M3EViews {
             sheetCard.setClickable(true);
             sheetCard.setPadding(dp(20), dp(10), dp(20), fallbackNavH + dp(20));
 
-            // 顶部 32dp x 4dp 拖拽手柄
+            // 第 1 段：固定顶部区（手柄条 + 标题 + 副标题，不随列表滚动）
+            LinearLayout fixedTopBox = new LinearLayout(context);
+            fixedTopBox.setOrientation(LinearLayout.VERTICAL);
+
             View handle = new View(context);
             handle.setBackground(M3ETheme.createNoStrokeCardBg(
                     M3ETheme.withAlpha(theme.onSurfaceVariant, 0.40f), dpf(999f)));
@@ -1702,17 +2059,14 @@ public final class M3EViews {
             handleLp.gravity = Gravity.CENTER_HORIZONTAL;
             handleLp.topMargin = dp(2);
             handleLp.bottomMargin = dp(14);
-            sheetCard.addView(handle, handleLp);
+            fixedTopBox.addView(handle, handleLp);
 
-            // 标题与可选副标题区（同时作为拖拽关闭热区）
-            LinearLayout headerBox = new LinearLayout(context);
-            headerBox.setOrientation(LinearLayout.VERTICAL);
             TextView titleTv = new TextView(context);
             titleTv.setText(title);
             titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
             titleTv.setTextColor(theme.onSurface);
             M3ETheme.applyExpressiveTypeface(titleTv, 600, true, false);
-            headerBox.addView(titleTv, new LinearLayout.LayoutParams(
+            fixedTopBox.addView(titleTv, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             subtitleView = new TextView(context);
@@ -1728,18 +2082,35 @@ public final class M3EViews {
             } else {
                 subtitleView.setVisibility(View.GONE);
             }
-            headerBox.addView(subtitleView, subLp);
-            LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            hbLp.bottomMargin = dp(14);
-            sheetCard.addView(headerBox, hbLp);
+            fixedTopBox.addView(subtitleView, subLp);
 
-            // 中间内容区（最高 60% 屏幕高度，避免 weight=1f 在 WRAP_CONTENT 窗口下塌缩）
-            ScrollView scrollView = null;
-            int maxContentH = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.60f);
+            LinearLayout.LayoutParams topBoxLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            topBoxLp.bottomMargin = dp(14);
+            sheetCard.addView(fixedTopBox, topBoxLp);
+
+            // 第 2 段：中间可滚动内容区
+            SheetScrollView scrollView = null;
+            final SheetDragCallback dragCb = new SheetDragCallback() {
+                @Override
+                public void onDragStart() {
+                    sheetCard.animate().cancel();
+                }
+
+                @Override
+                public void onDragMove(float translationY) {
+                    sheetCard.setTranslationY(translationY);
+                    updateWindowDim(Math.max(0.15f, 1f - translationY / dpf(320f)));
+                }
+
+                @Override
+                public void onDragEnd(boolean isUp) {
+                    finishDragGesture(isUp);
+                }
+            };
             if (contentView != null) {
                 if (wrapInScroll) {
-                    scrollView = new MaxHeightScrollView(context, maxContentH);
+                    scrollView = new SheetScrollView(context, Math.round(screenH * 0.56f), dragCb);
                     scrollView.setVerticalScrollBarEnabled(false);
                     scrollView.setFillViewport(false);
                     scrollView.addView(contentView, new ViewGroup.LayoutParams(
@@ -1752,11 +2123,12 @@ public final class M3EViews {
                 }
             }
 
-            // 底部按钮行
+            // 第 3 段：固定底部操作栏
+            LinearLayout fixedBottomBox = null;
             if (actions != null && actions.length > 0) {
-                LinearLayout btnRow = new LinearLayout(context);
-                btnRow.setOrientation(LinearLayout.HORIZONTAL);
-                btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+                fixedBottomBox = new LinearLayout(context);
+                fixedBottomBox.setOrientation(LinearLayout.HORIZONTAL);
+                fixedBottomBox.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                 LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 brLp.topMargin = dp(16);
@@ -1787,44 +2159,14 @@ public final class M3EViews {
                     LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
                     if (i > 0) bLp.leftMargin = dp(8);
-                    btnRow.addView(b, bLp);
+                    fixedBottomBox.addView(b, bLp);
                 }
-                sheetCard.addView(btnRow, brLp);
+                sheetCard.addView(fixedBottomBox, brLp);
             }
 
-            // 跟手下滑关闭（挂载在手柄、标题区，及 ScrollView 顶部下拉时）
-            attachDragToDismiss(handle);
-            attachDragToDismiss(headerBox);
-            if (scrollView != null) {
-                final ScrollView svRef = scrollView;
-                final float[] startY = new float[1];
-                final boolean[] draggingSheet = new boolean[1];
-                final float slop = ViewConfiguration.get(context).getScaledTouchSlop();
-                svRef.setOnTouchListener((v, ev) -> {
-                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                        startY[0] = ev.getRawY();
-                        draggingSheet[0] = false;
-                        return false;
-                    } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                        float dy = ev.getRawY() - startY[0];
-                        if (!draggingSheet[0] && svRef.getScrollY() == 0 && dy > slop) {
-                            draggingSheet[0] = true;
-                        }
-                        if (draggingSheet[0]) {
-                            float ty = Math.max(0f, dy - slop);
-                            sheetCard.setTranslationY(ty);
-                            updateWindowDim(Math.max(0.15f, 1f - ty / dpf(320f)));
-                            return true;
-                        }
-                    } else if (draggingSheet[0] && (ev.getActionMasked() == MotionEvent.ACTION_UP
-                            || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
-                        draggingSheet[0] = false;
-                        finishDragGesture(ev.getActionMasked() == MotionEvent.ACTION_UP);
-                        return true;
-                    }
-                    return false;
-                });
-            }
+            sheetCard.bindSections(fixedTopBox, scrollView, fixedBottomBox);
+            // 仅固定顶部手柄与标题区直接绑定下拉关闭（列表区由 SheetScrollView.dispatchTouchEvent 精确裁决）
+            attachDragToDismiss(fixedTopBox);
 
             FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1843,15 +2185,74 @@ public final class M3EViews {
             // 严格在 setContentView 之后配置 Window 参数
             applyDialogWindowLayout();
 
-            dialog.setOnCancelListener(d -> dismissing = true);
-            dialog.setOnKeyListener((d, keyCode, event) -> {
-                if (keyCode == android.view.KeyEvent.KEYCODE_BACK
-                        && event.getAction() == android.view.KeyEvent.ACTION_UP) {
-                    dismiss();
-                    return true;
-                }
-                return false;
+            dialog.setOnCancelListener(d -> {
+                dismissing = true;
+                unregisterBackCallback();
             });
+            dialog.setOnDismissListener(d -> unregisterBackCallback());
+            // 仅 API < 33 使用 OnKeyListener，API 33+ 交由 OnBackInvokedDispatcher 驱动原生预测性返回
+            if (Build.VERSION.SDK_INT < 33) {
+                dialog.setOnKeyListener((d, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK
+                            && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        dismiss();
+                        return true;
+                    }
+                    return false;
+                });
+            }
+        }
+
+        private void registerBackCallback() {
+            if (Build.VERSION.SDK_INT >= 34) {
+                if (backCallbackHolder == null) {
+                    backCallbackHolder = new BackCallbackApi34(dialog, this);
+                }
+                ((BackCallbackApi34) backCallbackHolder).register();
+            } else if (Build.VERSION.SDK_INT >= 33) {
+                if (backCallbackHolder == null) {
+                    backCallbackHolder = new BackCallbackApi33(dialog, this::dismiss);
+                }
+                ((BackCallbackApi33) backCallbackHolder).register();
+            }
+        }
+
+        private void unregisterBackCallback() {
+            if (backCallbackHolder == null) return;
+            if (Build.VERSION.SDK_INT >= 34 && backCallbackHolder instanceof BackCallbackApi34) {
+                ((BackCallbackApi34) backCallbackHolder).unregister();
+            } else if (Build.VERSION.SDK_INT >= 33 && backCallbackHolder instanceof BackCallbackApi33) {
+                ((BackCallbackApi33) backCallbackHolder).unregister();
+            }
+        }
+
+        private void onPredictiveBackStarted() {
+            sheetCard.animate().cancel();
+            sheetCard.setPivotX(sheetCard.getWidth() * 0.5f);
+            sheetCard.setPivotY(sheetCard.getHeight());
+        }
+
+        private void onPredictiveBackProgressed(float rawProgress) {
+            float p = Math.max(0f, Math.min(1f, rawProgress));
+            sheetCard.setPivotX(sheetCard.getWidth() * 0.5f);
+            sheetCard.setPivotY(sheetCard.getHeight());
+            sheetCard.setScaleX(1f - 0.08f * p);
+            sheetCard.setScaleY(1f - 0.10f * p);
+            sheetCard.setTranslationY(dpf(24f) * p);
+            updateWindowDim(1f - 0.55f * p);
+        }
+
+        private void onPredictiveBackCancelled() {
+            M3ESpring s = new M3ESpring(0.82f, 520f);
+            sheetCard.animate().cancel();
+            sheetCard.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .setDuration(s.getRecommendedDurationMs())
+                    .setInterpolator(s)
+                    .start();
+            updateWindowDim(1f);
         }
 
         private static int resolveNavigationBarHeightFallback(Context ctx) {
@@ -1936,9 +2337,12 @@ public final class M3EViews {
                 if (a.isFinishing() || a.isDestroyed()) return;
             }
             dismissing = false;
+            sheetCard.setScaleX(1f);
+            sheetCard.setScaleY(1f);
             dialog.show();
-            // 双重巩固：show() 后再重申一次 Window 尺寸、透明底与贴底重力
+            // 双重巩固：show() 后再重申一次 Window 尺寸、透明底与贴底重力，并注册原生预测返回回调
             applyDialogWindowLayout();
+            registerBackCallback();
             float startOffset = Math.max(dpf(260f), context.getResources().getDisplayMetrics().heightPixels * 0.40f);
             sheetCard.setTranslationY(startOffset);
             sheetHost.post(() -> {
@@ -1956,10 +2360,17 @@ public final class M3EViews {
         public void dismiss() {
             if (dismissing) return;
             dismissing = true;
+            unregisterBackCallback();
             float dist = Math.max(sheetCard.getHeight(), dpf(240f));
             sheetCard.animate().cancel();
-            sheetCard.animate().translationY(dist).setDuration(200L)
+            sheetCard.animate()
+                    .translationY(dist)
+                    .setDuration(200L)
                     .setInterpolator(M3ESpring.fastEffects())
+                    .setUpdateListener(a -> {
+                        float f = Math.max(0f, Math.min(1f, a.getAnimatedFraction()));
+                        updateWindowDim(1f - f);
+                    })
                     .withEndAction(() -> {
                         try {
                             if (dialog.isShowing()) dialog.dismiss();

@@ -93,12 +93,15 @@ public class SettingsActivity extends Activity {
     private final List<String> liveTileLabels = new ArrayList<>();
     private boolean tilesLoaded = false;
 
-    // 实时预览共享状态
+    // 实时预览共享沙盒状态（严格与真实 config.style / SharedPreferences 解耦）
+    private String previewStyle = GestureConfig.STYLE_CAPSULE;
     private int previewPreset = PREVIEW_NORMAL;
     private boolean previewLightBg = false;
     private boolean previewPreferCellular = false;
     private boolean previewSimulateNoSim = false;
     private final List<PreviewStageHolder> previewHolders = new ArrayList<>();
+    private boolean uiInitialized = false;
+    private Object tabBackController;
 
     // 框架与导航引用
     private int currentTab = TAB_STYLE;
@@ -193,6 +196,7 @@ public class SettingsActivity extends Activity {
     private static final class PreviewStageHolder {
         final boolean fullMode;
         final LinearLayout stageBar;
+        final GradientDrawable stageBgDrawable;
         final TextView clockTv;
         final TextView summaryTv;
         final CircularStatusView statusView;
@@ -203,12 +207,13 @@ public class SettingsActivity extends Activity {
         final M3EViews.VectorIconView bgToggleIcon;
         final TextView bgToggleText;
 
-        PreviewStageHolder(boolean fullMode, LinearLayout stageBar, TextView clockTv, TextView summaryTv,
-                           CircularStatusView statusView, Button modeCapsuleBtn, Button modeRingBtn,
-                           TextView[] presetPills, LinearLayout bgTogglePill,
-                           M3EViews.VectorIconView bgToggleIcon, TextView bgToggleText) {
+        PreviewStageHolder(boolean fullMode, LinearLayout stageBar, GradientDrawable stageBgDrawable,
+                           TextView clockTv, TextView summaryTv, CircularStatusView statusView,
+                           Button modeCapsuleBtn, Button modeRingBtn, TextView[] presetPills,
+                           LinearLayout bgTogglePill, M3EViews.VectorIconView bgToggleIcon, TextView bgToggleText) {
             this.fullMode = fullMode;
             this.stageBar = stageBar;
+            this.stageBgDrawable = stageBgDrawable;
             this.clockTv = clockTv;
             this.summaryTv = summaryTv;
             this.statusView = statusView;
@@ -218,6 +223,35 @@ public class SettingsActivity extends Activity {
             this.bgTogglePill = bgTogglePill;
             this.bgToggleIcon = bgToggleIcon;
             this.bgToggleText = bgToggleText;
+        }
+    }
+
+    /** API 33+ 非首 Tab 动态返回回调（隔离在独立静态类以兼容 minSdk=31）。 */
+    private static final class TabBackControllerApi33 {
+        private final android.window.OnBackInvokedDispatcher dispatcher;
+        private final android.window.OnBackInvokedCallback callback;
+        private boolean registered = false;
+
+        TabBackControllerApi33(Activity activity, Runnable onReturnToFirstTab) {
+            this.dispatcher = activity.getOnBackInvokedDispatcher();
+            this.callback = onReturnToFirstTab::run;
+        }
+
+        void register() {
+            if (registered || dispatcher == null) return;
+            try {
+                dispatcher.registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                registered = true;
+            } catch (Throwable ignored) {}
+        }
+
+        void unregister() {
+            if (!registered || dispatcher == null) return;
+            try {
+                dispatcher.unregisterOnBackInvokedCallback(callback);
+            } catch (Throwable ignored) {}
+            registered = false;
         }
     }
 
@@ -233,14 +267,39 @@ public class SettingsActivity extends Activity {
 
         prefs = getSharedPreferences(GestureConfig.PREFS_NAME, Context.MODE_PRIVATE);
         loadConfig();
+        previewStyle = config.style != null ? config.style : GestureConfig.STYLE_CAPSULE;
         cachedStatusBarTop = getStatusBarHeightFallback();
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            tabBackController = new TabBackControllerApi33(this, () -> {
+                if (floatingNav != null) floatingNav.setSelectedIndex(TAB_STYLE, true);
+                switchToTab(TAB_STYLE, true);
+            });
+        }
 
         setContentView(buildContentView());
         refreshUi();
         switchToTab(currentTab, false);
+        uiInitialized = true;
+
+        // 首帧挂载后强制补刷一次完整模拟状态与测量，确保无需滚动即可看到预览
+        for (PreviewStageHolder h : previewHolders) {
+            h.statusView.post(this::updateLivePreviews);
+        }
 
         registerReceivers();
         requestLiveTiles();
+    }
+
+    private void syncPredictiveBackCallback() {
+        if (Build.VERSION.SDK_INT < 33 || !(tabBackController instanceof TabBackControllerApi33)) return;
+        TabBackControllerApi33 ctrl = (TabBackControllerApi33) tabBackController;
+        if (currentTab != TAB_STYLE) {
+            ctrl.register();
+        } else {
+            // 首 Tab 立即注销回调，交还系统触发原生 Back-to-Home 缩放预演动画
+            ctrl.unregister();
+        }
     }
 
     @Override
@@ -251,6 +310,9 @@ public class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && tabBackController instanceof TabBackControllerApi33) {
+            ((TabBackControllerApi33) tabBackController).unregister();
+        }
         diagHandler.removeCallbacks(diagTimeoutTask);
         try { unregisterReceiver(tilesReceiver); } catch (Throwable ignored) {}
         try { unregisterReceiver(diagLogReceiver); } catch (Throwable ignored) {}
@@ -260,6 +322,10 @@ public class SettingsActivity extends Activity {
     private int getStatusBarHeightFallback() {
         int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
         return resId > 0 ? getResources().getDimensionPixelSize(resId) : dp(28);
+    }
+
+    private int computeScrollTopPadding(int headerH) {
+        return headerH + dp(14);
     }
 
     private int computeScrollBottomPadding() {
@@ -580,7 +646,7 @@ public class SettingsActivity extends Activity {
                 topBarBlur.setLayoutParams(bLp);
             }
             topBarBlur.updateHeaderHeight(h);
-            int topPad = h + dp(10);
+            int topPad = computeScrollTopPadding(h);
             int botPad = computeScrollBottomPadding();
             for (ScrollView sv : tabScrolls) {
                 if (sv != null && (sv.getPaddingTop() != topPad || sv.getPaddingBottom() != botPad)) {
@@ -635,7 +701,7 @@ public class SettingsActivity extends Activity {
             }
 
             int headerH = topHeader.getHeight();
-            int topPad = (headerH > 0 ? headerH : (topInset + dp(72))) + dp(10);
+            int topPad = computeScrollTopPadding(headerH > 0 ? headerH : (topInset + dp(72)));
             int botPad = computeScrollBottomPadding();
             for (ScrollView sv : tabScrolls) {
                 if (sv != null) sv.setPadding(0, topPad, 0, botPad);
@@ -746,7 +812,7 @@ public class SettingsActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setClipToPadding(false);
         sv.setVerticalScrollBarEnabled(false);
-        sv.setPadding(0, cachedStatusBarTop + dp(82), 0, computeScrollBottomPadding());
+        sv.setPadding(0, computeScrollTopPadding(cachedStatusBarTop + dp(72)), 0, computeScrollBottomPadding());
         sv.addView(inner, matchWrap());
         return sv;
     }
@@ -793,10 +859,14 @@ public class SettingsActivity extends Activity {
         }
         if (index == TAB_STYLE || index == TAB_CONTENT) {
             updateLivePreviews();
+            if (tabScrolls[index] != null) {
+                tabScrolls[index].post(this::updateLivePreviews);
+            }
         }
+        syncPredictiveBackCallback();
     }
 
-    // ==================== 实时双模式状态栏预览舞台 ====================
+    // ==================== 实时双模式状态栏预览沙盒（单向同步，绝不反向改写配置） ====================
 
     private LinearLayout buildPreviewCard(boolean fullMode) {
         LinearLayout card = new LinearLayout(this);
@@ -831,19 +901,17 @@ public class SettingsActivity extends Activity {
             card.addView(topMeta, tmLp);
         }
 
-        // 模拟状态栏舞台（18dp 圆角裁剪，内部行不裁剪放大状态下的胶囊）
+        // 模拟状态栏舞台：复用单一 GradientDrawable + ViewOutlineProvider.BACKGROUND 避免首帧 0×0 裁切空白
         LinearLayout stageBar = new LinearLayout(this);
         stageBar.setOrientation(LinearLayout.HORIZONTAL);
         stageBar.setGravity(Gravity.CENTER_VERTICAL);
         stageBar.setPadding(dp(18), 0, dp(18), 0);
         stageBar.setClipChildren(false);
         stageBar.setClipToPadding(false);
-        stageBar.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
-            }
-        });
+        GradientDrawable stageBgDrawable = M3EViews.M3ETheme.createNoStrokeCardBg(
+                previewLightBg ? Color.parseColor("#EEF1F7") : Color.parseColor("#14171E"), dp(18));
+        stageBar.setBackground(stageBgDrawable);
+        stageBar.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         stageBar.setClipToOutline(true);
 
         TextView clockTv = new TextView(this);
@@ -852,18 +920,25 @@ public class SettingsActivity extends Activity {
         M3EViews.M3ETheme.applyExpressiveTypeface(clockTv, 600, true, true);
         stageBar.addView(clockTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // 独立居中槽位保证圆环与胶囊模式均具明确非零最小宽高
+        FrameLayout previewSlot = new FrameLayout(this);
+        previewSlot.setMinimumWidth(dp(44));
+        previewSlot.setMinimumHeight(dp(40));
+        previewSlot.setClipChildren(false);
+        previewSlot.setClipToPadding(false);
+
         CircularStatusView previewView = new CircularStatusView(this);
         previewView.previewMode = true;
-        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pvLp.gravity = Gravity.CENTER_VERTICAL;
-        stageBar.addView(previewView, pvLp);
+        previewSlot.addView(previewView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        stageBar.addView(previewSlot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
 
         LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(fullMode ? 56 : 50));
         card.addView(stageBar, stageLp);
 
-        // Tab 1 完整版底部：双模式分节切换
+        // Tab 1 完整版底部：纯沙盒双模式切换（绝不改动真实 config.style 或发广播）
         Button modeCapsuleBtn = null;
         Button modeRingBtn = null;
         if (fullMode) {
@@ -874,8 +949,13 @@ public class SettingsActivity extends Activity {
             modeCapsuleBtn.setMinHeight(dp(36));
             modeCapsuleBtn.setMinimumHeight(dp(36));
             modeCapsuleBtn.setOnClickListener(v -> {
-                config.style = GestureConfig.STYLE_CAPSULE;
-                saveAndBroadcast();
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                previewStyle = GestureConfig.STYLE_CAPSULE;
+                updateLivePreviews();
+                previewView.post(() -> {
+                    previewView.requestLayout();
+                    previewView.invalidate();
+                });
             });
 
             modeRingBtn = createSegButton("圆环样式");
@@ -884,13 +964,18 @@ public class SettingsActivity extends Activity {
             modeRingBtn.setMinHeight(dp(36));
             modeRingBtn.setMinimumHeight(dp(36));
             modeRingBtn.setOnClickListener(v -> {
-                config.style = GestureConfig.STYLE_RING;
-                saveAndBroadcast();
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                previewStyle = GestureConfig.STYLE_RING;
+                updateLivePreviews();
+                previewView.post(() -> {
+                    previewView.requestLayout();
+                    previewView.invalidate();
+                });
             });
             addSegPair(card, modeRow, modeCapsuleBtn, modeRingBtn, dp(10));
         }
 
-        // 状态模拟胶囊组 + 深/浅底色切换
+        // 纯沙盒状态模拟胶囊组 + 深/浅底色切换
         LinearLayout ctrlRow = createRow();
         ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams crLp = matchWrap();
@@ -953,17 +1038,53 @@ public class SettingsActivity extends Activity {
         card.addView(ctrlRow, crLp);
 
         PreviewStageHolder holder = new PreviewStageHolder(
-                fullMode, stageBar, clockTv, summaryTv, previewView,
+                fullMode, stageBar, stageBgDrawable, clockTv, summaryTv, previewView,
                 modeCapsuleBtn, modeRingBtn, presetPills, bgTogglePill, bgIcon, bgText);
         previewHolders.add(holder);
         return card;
+    }
+
+    /** 构建独立预览配置快照：完整复制视觉/内容设置，但使用本地沙盒 previewStyle。 */
+    private GestureConfig buildPreviewConfigSnapshot() {
+        GestureConfig copy = new GestureConfig();
+        copy.style = (previewStyle != null) ? previewStyle : GestureConfig.STYLE_CAPSULE;
+        copy.ringShapeMode = config.ringShapeMode;
+        copy.scalePercent = config.scalePercent;
+        copy.contentScalePercent = config.contentScalePercent;
+        copy.fontWeight = config.fontWeight;
+        copy.offsetXdp = config.offsetXdp;
+        copy.offsetYdp = config.offsetYdp;
+        copy.lowBattThreshold = config.lowBattThreshold;
+        copy.colorMode = config.colorMode;
+        copy.customChargeColor = config.customChargeColor;
+        copy.customFastChargeColor = config.customFastChargeColor;
+        copy.customLowBattColor = config.customLowBattColor;
+        copy.customPowerSaveColor = config.customPowerSaveColor;
+        copy.customVpnColor = config.customVpnColor;
+        copy.innerGapDp = config.innerGapDp;
+        copy.cellDisplayMode = config.cellDisplayMode;
+        copy.capsuleFillEnabled = config.capsuleFillEnabled;
+        copy.capsuleFillColor = config.capsuleFillColor;
+        copy.capsuleFillAlpha = config.capsuleFillAlpha;
+        copy.adaptiveWidth = config.adaptiveWidth;
+        copy.capsuleMaxItems = config.capsuleMaxItems;
+        copy.capsuleItems = config.capsuleItems;
+        copy.ringCenterItem = config.ringCenterItem;
+        copy.antiBurnIn = config.antiBurnIn;
+        copy.chargingWavyProgress = config.chargingWavyProgress;
+        copy.capsuleSeparatorDot = config.capsuleSeparatorDot;
+        copy.singleDataSim = config.singleDataSim;
+        copy.showWifiIcon = config.showWifiIcon;
+        copy.showSignalDots = config.showSignalDots;
+        copy.noSimBottomBattery = config.noSimBottomBattery;
+        copy.christmasSnowBadge = config.christmasSnowBadge;
+        return copy;
     }
 
     private void populatePreviewMockState(CircularStatusView v) {
         int fg = previewLightBg ? Color.parseColor("#1C1B1F") : Color.WHITE;
         v.tintColor = fg;
 
-        // 模拟数据（覆盖常规、快充、低电及各种数据槽位）
         if (previewSimulateNoSim) {
             v.sim1Level = -1;
             v.sim2Level = -1;
@@ -1023,58 +1144,62 @@ public class SettingsActivity extends Activity {
         return "86% · " + net + " · 2.4W · 34°";
     }
 
-    private void updateLivePreviews() {
-        if (previewHolders.isEmpty()) return;
+    private void updateSinglePreview(PreviewStageHolder h, GestureConfig previewCfg) {
         int stageBgColor = previewLightBg ? Color.parseColor("#EEF1F7") : Color.parseColor("#14171E");
         int clockColor = previewLightBg ? Color.parseColor("#1C1B1F") : Color.WHITE;
-        boolean isRing = GestureConfig.STYLE_RING.equals(config.style);
+        boolean isPreviewRing = GestureConfig.STYLE_RING.equals(previewCfg.style);
         boolean charging = (previewPreset == PREVIEW_CHARGING);
         float segOuter = dp(999);
         float segInner = dp(10);
-        String summary = formatPreviewSummary();
-
-        // 将用户微调偏移温和钳位在舞台可见区内，避免移出预览卡片
         float clampedTx = dp(Math.max(-24, Math.min(12, config.offsetXdp)));
         float clampedTy = dp(Math.max(-8, Math.min(8, config.offsetYdp)));
 
+        h.stageBgDrawable.setColor(stageBgColor);
+        h.clockTv.setTextColor(clockColor);
+        if (h.summaryTv != null) h.summaryTv.setText(formatPreviewSummary());
+
+        populatePreviewMockState(h.statusView);
+        h.statusView.applyVisualConfig(previewCfg);
+        h.statusView.setChargingState(charging);
+        h.statusView.setTranslationX(clampedTx);
+        h.statusView.setTranslationY(clampedTy);
+        h.statusView.forceLayout();
+        h.statusView.requestLayout();
+        h.statusView.invalidate();
+        h.stageBar.invalidate();
+
+        if (h.fullMode && h.modeCapsuleBtn != null && h.modeRingBtn != null) {
+            h.modeCapsuleBtn.setText(isPreviewRing ? "经典胶囊" : "✓ 经典胶囊");
+            h.modeRingBtn.setText(isPreviewRing ? "✓ 圆环样式" : "圆环样式");
+            M3EViews.styleSegmentedButton(h.modeCapsuleBtn, !isPreviewRing, true,
+                    theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.onSurface, segOuter, segInner);
+            M3EViews.styleSegmentedButton(h.modeRingBtn, isPreviewRing, false,
+                    theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.onSurface, segOuter, segInner);
+        }
+
+        for (int i = 0; i < h.presetPills.length; i++) {
+            boolean sel = (i == previewPreset);
+            TextView pill = h.presetPills[i];
+            pill.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(
+                    sel ? theme.secondaryContainer : theme.surfaceContainerHigh, dp(999)));
+            pill.setTextColor(sel ? theme.onSecondaryContainer : theme.onSurfaceVariant);
+            M3EViews.M3ETheme.applyExpressiveTypeface(pill, sel ? 600 : 500, true, false);
+        }
+
+        h.bgTogglePill.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(
+                previewLightBg ? theme.secondaryContainer : theme.surfaceContainerHigh, dp(999)));
+        int bgBtnFg = previewLightBg ? theme.onSecondaryContainer : theme.onSurfaceVariant;
+        h.bgToggleText.setText(previewLightBg ? "浅底" : "深底");
+        h.bgToggleText.setTextColor(bgBtnFg);
+        h.bgToggleIcon.setTint(bgBtnFg);
+        h.bgToggleIcon.setFilled(previewLightBg);
+    }
+
+    private void updateLivePreviews() {
+        if (previewHolders.isEmpty()) return;
+        GestureConfig previewCfg = buildPreviewConfigSnapshot();
         for (PreviewStageHolder h : previewHolders) {
-            h.stageBar.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(stageBgColor, dp(18)));
-            h.clockTv.setTextColor(clockColor);
-            if (h.summaryTv != null) h.summaryTv.setText(summary);
-
-            populatePreviewMockState(h.statusView);
-            h.statusView.applyVisualConfig(config);
-            h.statusView.setChargingState(charging);
-            h.statusView.setTranslationX(clampedTx);
-            h.statusView.setTranslationY(clampedTy);
-            h.statusView.requestLayout();
-            h.statusView.invalidate();
-
-            if (h.fullMode && h.modeCapsuleBtn != null && h.modeRingBtn != null) {
-                h.modeCapsuleBtn.setText(isRing ? "经典胶囊" : "✓ 经典胶囊");
-                h.modeRingBtn.setText(isRing ? "✓ 圆环样式" : "圆环样式");
-                M3EViews.styleSegmentedButton(h.modeCapsuleBtn, !isRing, true,
-                        theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.onSurface, segOuter, segInner);
-                M3EViews.styleSegmentedButton(h.modeRingBtn, isRing, false,
-                        theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.onSurface, segOuter, segInner);
-            }
-
-            for (int i = 0; i < h.presetPills.length; i++) {
-                boolean sel = (i == previewPreset);
-                TextView pill = h.presetPills[i];
-                pill.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(
-                        sel ? theme.secondaryContainer : theme.surfaceContainerHigh, dp(999)));
-                pill.setTextColor(sel ? theme.onSecondaryContainer : theme.onSurfaceVariant);
-                M3EViews.M3ETheme.applyExpressiveTypeface(pill, sel ? 600 : 500, true, false);
-            }
-
-            h.bgTogglePill.setBackground(M3EViews.M3ETheme.createNoStrokeCardBg(
-                    previewLightBg ? theme.secondaryContainer : theme.surfaceContainerHigh, dp(999)));
-            int bgBtnFg = previewLightBg ? theme.onSecondaryContainer : theme.onSurfaceVariant;
-            h.bgToggleText.setText(previewLightBg ? "浅底" : "深底");
-            h.bgToggleText.setTextColor(bgBtnFg);
-            h.bgToggleIcon.setTint(bgBtnFg);
-            h.bgToggleIcon.setFilled(previewLightBg);
+            updateSinglePreview(h, previewCfg);
         }
     }
 
@@ -1083,7 +1208,7 @@ public class SettingsActivity extends Activity {
     private LinearLayout buildStyleTabContent() {
         LinearLayout root = createTabRoot();
 
-        // 顶部 Hero 卡片：实时状态栏预览舞台
+        // 顶部 Hero 卡片：实时状态栏预览沙盒
         LinearLayout heroPreview = buildPreviewCard(true);
         LinearLayout.LayoutParams hpLp = matchWrap();
         hpLp.bottomMargin = dp(10);
@@ -1094,9 +1219,17 @@ public class SettingsActivity extends Activity {
         shapeCard.addView(createRowTitle("图标显示样式"));
         LinearLayout styleBtnRow = createRow();
         styleCapsuleBtn = createSegButton("经典胶囊");
-        styleCapsuleBtn.setOnClickListener(v -> { config.style = GestureConfig.STYLE_CAPSULE; saveAndBroadcast(); });
+        styleCapsuleBtn.setOnClickListener(v -> {
+            config.style = GestureConfig.STYLE_CAPSULE;
+            previewStyle = config.style;
+            saveAndBroadcast();
+        });
         styleRingBtn = createSegButton("圆环样式");
-        styleRingBtn.setOnClickListener(v -> { config.style = GestureConfig.STYLE_RING; saveAndBroadcast(); });
+        styleRingBtn.setOnClickListener(v -> {
+            config.style = GestureConfig.STYLE_RING;
+            previewStyle = config.style;
+            saveAndBroadcast();
+        });
         addSegPair(shapeCard, styleBtnRow, styleCapsuleBtn, styleRingBtn, dp(8));
 
         ringShapeRow = createRow();
@@ -1795,6 +1928,7 @@ public class SettingsActivity extends Activity {
                     config.dualCellBattery = false; config.singleDataSim = false;
                     config.showWifiIcon = true; config.showSignalDots = true;
                     config.noSimBottomBattery = false; config.christmasSnowBadge = false;
+                    previewStyle = config.style;
                     previewPreset = PREVIEW_NORMAL;
                     previewPreferCellular = false;
                     previewSimulateNoSim = false;
@@ -2186,6 +2320,27 @@ public class SettingsActivity extends Activity {
 
     // ==================== 状态刷新 ====================
 
+    /** 展开的子区域若落入底部悬浮导航栏遮挡区，自动平滑向下微滚露出完整控件。 */
+    private void ensureViewVisibleAboveNav(ScrollView sv, View target) {
+        if (sv == null || target == null || target.getVisibility() != View.VISIBLE) return;
+        sv.post(() -> {
+            View contentRoot = sv.getChildAt(0);
+            if (contentRoot == null) return;
+            int topInContent = 0;
+            View cur = target;
+            while (cur != null && cur != contentRoot) {
+                topInContent += cur.getTop();
+                if (cur.getParent() instanceof View) cur = (View) cur.getParent();
+                else break;
+            }
+            int targetBottom = topInContent + target.getHeight() + dp(14);
+            int visibleSafeBottom = sv.getScrollY() + sv.getHeight() - sv.getPaddingBottom();
+            if (targetBottom > visibleSafeBottom) {
+                sv.smoothScrollBy(0, targetBottom - visibleSafeBottom);
+            }
+        });
+    }
+
     private void refreshUi() {
         float segOuter = dp(999);
         float segInner = dp(10);
@@ -2198,7 +2353,7 @@ public class SettingsActivity extends Activity {
         M3EViews.styleSegmentedButton(styleRingBtn, isRing, false,
                 theme.primary, theme.onPrimary, theme.surfaceContainerHigh, theme.onSurface, segOuter, segInner);
 
-        ringShapeRow.setVisibility(isRing ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(ringShapeRow, isRing, uiInitialized, null);
         boolean isRound = GestureConfig.RING_SHAPE_ROUND.equals(config.ringShapeMode);
         ringShapeOpenBtn.setText(isRound ? "开放圆环" : "✓ 开放圆环");
         ringShapeRoundBtn.setText(isRound ? "✓ 完整正圆" : "完整正圆");
@@ -2226,7 +2381,8 @@ public class SettingsActivity extends Activity {
         boolean offCol = GestureConfig.COLOR_MODE_OFF.equals(config.colorMode);
         colorModeValue.setText(pixelMonet ? "Pixel 原生融合"
                 : (customCol ? "自定义颜色" : (offCol ? "关闭强调色（纯单色）" : "跟随系统莫奈取色")));
-        customColorBox.setVisibility(customCol ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(customColorBox, customCol, uiInitialized,
+                () -> ensureViewVisibleAboveNav(tabScrolls[TAB_STYLE], customColorBox));
         setSwatchColor(chargeSwatch, config.customChargeColor);
         setSwatchColor(fastChargeSwatch, config.customFastChargeColor);
         setSwatchColor(lowBattSwatch, config.customLowBattColor);
@@ -2234,7 +2390,8 @@ public class SettingsActivity extends Activity {
         setSwatchColor(vpnSwatch, config.customVpnColor);
 
         capsuleFillSwitch.setChecked(config.capsuleFillEnabled);
-        capsuleFillColorBox.setVisibility(config.capsuleFillEnabled ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(capsuleFillColorBox, config.capsuleFillEnabled, uiInitialized,
+                () -> ensureViewVisibleAboveNav(tabScrolls[TAB_STYLE], capsuleFillColorBox));
         fillAlphaSeekBar.setProgress(config.capsuleFillAlpha);
         fillAlphaValue.setText(config.capsuleFillAlpha + "%");
         setSwatchColor(capsuleFillSwatch, Color.argb(
@@ -2270,15 +2427,18 @@ public class SettingsActivity extends Activity {
         antiBurnInSwitch.setChecked(config.antiBurnIn);
 
         tapActionValue.setText(GestureConfig.getActionLabel(config.tapAction));
-        tapTileContainer.setVisibility(GestureConfig.ACTION_QS_TILE.equals(config.tapAction) ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(tapTileContainer, GestureConfig.ACTION_QS_TILE.equals(config.tapAction),
+                uiInitialized, () -> ensureViewVisibleAboveNav(tabScrolls[TAB_INTERACT], tapTileContainer));
         tapTileValue.setText(formatTileDisplay(config.tapTileLabel, config.tapTileSpec));
 
         doubleTapActionValue.setText(GestureConfig.getActionLabel(config.doubleTapAction));
-        doubleTapTileContainer.setVisibility(GestureConfig.ACTION_QS_TILE.equals(config.doubleTapAction) ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(doubleTapTileContainer, GestureConfig.ACTION_QS_TILE.equals(config.doubleTapAction),
+                uiInitialized, () -> ensureViewVisibleAboveNav(tabScrolls[TAB_INTERACT], doubleTapTileContainer));
         doubleTapTileValue.setText(formatTileDisplay(config.doubleTapTileLabel, config.doubleTapTileSpec));
 
         longActionValue.setText(GestureConfig.getActionLabel(config.longAction));
-        longTileContainer.setVisibility(GestureConfig.ACTION_QS_TILE.equals(config.longAction) ? View.VISIBLE : View.GONE);
+        M3EViews.setExpandableVisibility(longTileContainer, GestureConfig.ACTION_QS_TILE.equals(config.longAction),
+                uiInitialized, () -> ensureViewVisibleAboveNav(tabScrolls[TAB_INTERACT], longTileContainer));
         longTileValue.setText(formatTileDisplay(config.longTileLabel, config.longTileSpec));
 
         hapticSwitch.setChecked(config.hapticEnabled);

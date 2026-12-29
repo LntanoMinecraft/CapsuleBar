@@ -910,7 +910,16 @@ public class CircularStatusView extends View {
         }
         setPivotX(measuredW / 2f);
         setPivotY(measuredH / 2f);
-        setMeasuredDimension(measuredW + Math.max(0, layoutRightPadPx), measuredH);
+        if (previewMode) {
+            int minPreviewPx = Math.max(1, Math.round(dp2px(24f)));
+            int finalW = Math.max(minPreviewPx, measuredW + Math.max(0, layoutRightPadPx));
+            int finalH = Math.max(minPreviewPx, measuredH);
+            setPivotX(finalW / 2f);
+            setPivotY(finalH / 2f);
+            setMeasuredDimension(finalW, finalH);
+        } else {
+            setMeasuredDimension(measuredW + Math.max(0, layoutRightPadPx), measuredH);
+        }
     }
 
     public void disableParentClipping(int levels) {
@@ -966,6 +975,8 @@ public class CircularStatusView extends View {
      * + 底部宽开口弧形信号点阵（单卡单弧 / 双卡内外双弧，4G/5G/VPN 与数据卡逻辑同胶囊一致）。
      */
     private void drawRingStyle(Canvas canvas, float w, float h) {
+        strokePaint.setStyle(Paint.Style.STROKE);
+        fillPaint.setStyle(Paint.Style.FILL);
         float minDim = Math.min(w, h);
         float strokeW = Math.max(2.4f, minDim * 0.112f);
         float[] bi = getBurnInShiftPx();
@@ -1721,6 +1732,10 @@ public class CircularStatusView extends View {
             capturedClockBaseTypeface = foundTf;
             cachedCellularGenTypeface = null; // 强制刷新缓存字形
             applyCurrentTextTypeface();
+            if (previewMode) {
+                requestLayout();
+                invalidate();
+            }
         }
     }
 
